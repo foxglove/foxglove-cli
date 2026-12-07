@@ -140,8 +140,9 @@ impl Record for Session {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionListQuery {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    device_id: String,
+    // The API reads an empty device ID as sessions without a device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_id: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     device_name: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -180,7 +181,11 @@ pub(crate) async fn list_sessions(
         Err(error) => return Outcome::failure(format!("{error}\n")),
     };
     let query = SessionListQuery {
-        device_id: args.device_id.clone().unwrap_or_default(),
+        device_id: if args.without_device {
+            Some(String::new())
+        } else {
+            args.device_id.clone()
+        },
         device_name: args.device_name.clone().unwrap_or_default(),
         end,
         key_matches: args.key_matches.clone().unwrap_or_default(),

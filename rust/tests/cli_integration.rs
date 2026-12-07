@@ -1762,6 +1762,27 @@ fn session_list_sends_filters_and_renders_recording_ranges() {
          ses_one,drive-41,prj_one,robot (dev_one),2024-01-02T03:04:05Z,2024-01-02T03:04:06Z,2,2024-01-02T00:00:00Z,2024-01-02T01:00:00Z,\"{\"\"vehicle\"\":\"\"car\"\"}\"\n\
          ses_two,,prj_one,robot (dev_one),2024-01-03T03:04:05Z,2024-01-03T03:04:06Z,,,,\n"
     );
+
+    let server = Server::new(vec![Reply::json(
+        "GET",
+        "/v1/sessions",
+        r#"[{"id":"ses_sim","projectId":"prj_one","device":null,"createdAt":"2024-01-04T03:04:05Z","updatedAt":"2024-01-04T03:04:06Z","recordings":[]}]"#,
+    )]);
+    let output = run(
+        &workspace,
+        &server,
+        &["sessions", "list", "--without-device", "--format", "csv"],
+    );
+    assert_success(&output);
+    assert_eq!(
+        query_pairs(&server.finish()[0]),
+        expected_pairs(&[("deviceId", ""), ("limit", "50")])
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ID,Key,Project ID,Device,Created At,Updated At,Recordings,Recording Start,Recording End,Custom Properties\n\
+         ses_sim,,prj_one,-,2024-01-04T03:04:05Z,2024-01-04T03:04:06Z,,,,\n"
+    );
 }
 
 #[test]
@@ -2786,6 +2807,13 @@ fn blank_and_conflicting_filters_are_rejected() {
         &["sessions", "add", "--recording-id", " "],
         &[
             "recordings",
+            "list",
+            "--without-device",
+            "--device-id",
+            "dev_1",
+        ],
+        &[
+            "sessions",
             "list",
             "--without-device",
             "--device-id",

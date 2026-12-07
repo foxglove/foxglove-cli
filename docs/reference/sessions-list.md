@@ -60,6 +60,11 @@ Options:
       --start <START>
           Start of a time range the session's recordings must overlap (ISO 8601); give with --end
 
+      --without-device[=<WITHOUT_DEVICE>]
+          Only sessions without a device
+
+          [default: false]
+
   -h, --help
           Print help
 ```
