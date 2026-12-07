@@ -296,6 +296,13 @@ $ foxglove sessions add --recording-id rec_123 --recording-id rec_456 --key driv
 $ foxglove sessions edit drive-41 --property vehicle:truck --remove-property driver
 ```
 
+Create a session without a device, such as for a simulation run, and list only those sessions:
+
+```
+$ foxglove sessions add --key sim-1
+$ foxglove sessions list --without-device
+```
+
 Request transfer of an existing edge recording to its configured Primary Site:
 
 ```sh

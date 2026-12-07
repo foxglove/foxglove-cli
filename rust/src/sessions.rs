@@ -490,7 +490,7 @@ mod tests {
     use crate::records::Record;
 
     #[test]
-    fn a_new_session_names_its_device_or_its_recordings() {
+    fn a_new_session_sends_only_the_device_and_recordings_given() {
         let request = |device_id: Option<&str>, recording_ids: &[&str]| CreateSessionRequest {
             device_id: device_id.map(str::to_owned),
             key: String::new(),
@@ -505,6 +505,12 @@ mod tests {
         assert_eq!(
             serde_json::to_value(request(None, &["rec_1", "rec_2"])).unwrap(),
             serde_json::json!({"recordingIds": ["rec_1", "rec_2"]})
+        );
+        let mut without_device = request(None, &[]);
+        without_device.project_id = "prj_1".to_owned();
+        assert_eq!(
+            serde_json::to_value(without_device).unwrap(),
+            serde_json::json!({"projectId": "prj_1"})
         );
         let mut both = request(Some("dev_1"), &["rec_1"]);
         both.properties = Some([("mode".to_owned(), serde_json::json!("auto"))].into());
