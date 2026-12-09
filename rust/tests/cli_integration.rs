@@ -5853,6 +5853,10 @@ fn command_arguments_are_validated_before_sending_a_request() {
             "--project-id is required when creating an episode\n",
         ),
         (
+            vec!["sessions", "add", "--key", "sim-1"],
+            "--project-id is required when creating a session without a device or recordings\n",
+        ),
+        (
             vec![
                 "episodes",
                 "add",

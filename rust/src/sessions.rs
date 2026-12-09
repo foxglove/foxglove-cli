@@ -344,6 +344,12 @@ struct PatchSessionRequest {
 }
 
 pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Outcome {
+    let project_id = args.project_id.clone().or_project(&runtime.project_id);
+    if args.device_id.is_none() && args.recording_id.is_empty() && project_id.is_empty() {
+        return Outcome::failure(
+            "--project-id is required when creating a session without a device or recordings\n",
+        );
+    }
     let properties = match properties(runtime, "session", &args.property).await {
         Ok(properties) => properties,
         Err(error) => return Outcome::failure(format!("Failed to create session: {error}\n")),
@@ -351,7 +357,7 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
     let request = CreateSessionRequest {
         device_id: args.device_id.clone(),
         key: args.key.clone().unwrap_or_default(),
-        project_id: args.project_id.clone().or_project(&runtime.project_id),
+        project_id,
         recording_ids: args.recording_id.clone(),
         properties,
     };
