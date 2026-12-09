@@ -7,20 +7,20 @@
 ```text
 Create a session
 
-Usage: foxglove sessions add [OPTIONS] <--device-id <DEVICE_ID>|--recording-id <RECORDING_ID>>
+Usage: foxglove sessions add [OPTIONS]
 
 Options:
       --client-id <CLIENT_ID>
           Foxglove client ID
 
       --device-id <DEVICE_ID>
-          Device ID (required unless --recording-id is given)
+          Device ID (omit, with no --recording-id, for a session without a device)
 
       --config <CONFIG>
           Config file
 
       --recording-id <RECORDING_ID>
-          Recording to add to the session; repeat for more. All must belong to one device, which is used when --device-id is omitted
+          Recording to add to the session; repeat for more. All must belong to one device, or all have no device. The session takes their device when --device-id is omitted
 
       --debug[=<DEBUG>]
           Print debug diagnostics, including HTTP requests, to stderr

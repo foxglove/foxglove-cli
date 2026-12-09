@@ -288,12 +288,19 @@ List sessions whose recordings overlap a time range, with each session's recordi
 $ foxglove sessions list --key-matches drive --start 2026-04-19 --end 2026-04-20 --sort-by updatedAt
 ```
 
-Create a session for a device, or from recordings that all belong to one device,
-and change its key or custom properties later:
+Create a session for a device, or from recordings that all belong to one device or all have
+none, and change its key or custom properties later:
 
 ```
 $ foxglove sessions add --recording-id rec_123 --recording-id rec_456 --key drive-41 --property vehicle:car
 $ foxglove sessions edit drive-41 --property vehicle:truck --remove-property driver
+```
+
+Create a session without a device, such as for a simulation run, and list only those sessions:
+
+```
+$ foxglove sessions add --project-id prj_123 --key sim-1
+$ foxglove sessions list --without-device
 ```
 
 Request transfer of an existing edge recording to its configured Primary Site:

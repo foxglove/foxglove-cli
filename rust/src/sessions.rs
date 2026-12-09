@@ -140,8 +140,9 @@ impl Record for Session {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionListQuery {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    device_id: String,
+    // The API reads an empty device ID as sessions without a device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_id: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     device_name: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -180,7 +181,11 @@ pub(crate) async fn list_sessions(
         Err(error) => return Outcome::failure(format!("{error}\n")),
     };
     let query = SessionListQuery {
-        device_id: args.device_id.clone().unwrap_or_default(),
+        device_id: if args.without_device {
+            Some(String::new())
+        } else {
+            args.device_id.clone()
+        },
         device_name: args.device_name.clone().unwrap_or_default(),
         end,
         key_matches: args.key_matches.clone().unwrap_or_default(),
@@ -339,6 +344,12 @@ struct PatchSessionRequest {
 }
 
 pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Outcome {
+    let project_id = args.project_id.clone().or_project(&runtime.project_id);
+    if args.device_id.is_none() && args.recording_id.is_empty() && project_id.is_empty() {
+        return Outcome::failure(
+            "--project-id is required when creating a session without a device or recordings\n",
+        );
+    }
     let properties = match properties(runtime, "session", &args.property).await {
         Ok(properties) => properties,
         Err(error) => return Outcome::failure(format!("Failed to create session: {error}\n")),
@@ -346,7 +357,7 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
     let request = CreateSessionRequest {
         device_id: args.device_id.clone(),
         key: args.key.clone().unwrap_or_default(),
-        project_id: args.project_id.clone().or_project(&runtime.project_id),
+        project_id,
         recording_ids: args.recording_id.clone(),
         properties,
     };
@@ -485,7 +496,7 @@ mod tests {
     use crate::records::Record;
 
     #[test]
-    fn a_new_session_names_its_device_or_its_recordings() {
+    fn a_new_session_sends_only_the_device_and_recordings_given() {
         let request = |device_id: Option<&str>, recording_ids: &[&str]| CreateSessionRequest {
             device_id: device_id.map(str::to_owned),
             key: String::new(),
@@ -500,6 +511,12 @@ mod tests {
         assert_eq!(
             serde_json::to_value(request(None, &["rec_1", "rec_2"])).unwrap(),
             serde_json::json!({"recordingIds": ["rec_1", "rec_2"]})
+        );
+        let mut without_device = request(None, &[]);
+        without_device.project_id = "prj_1".to_owned();
+        assert_eq!(
+            serde_json::to_value(without_device).unwrap(),
+            serde_json::json!({"projectId": "prj_1"})
         );
         let mut both = request(Some("dev_1"), &["rec_1"]);
         both.properties = Some([("mode".to_owned(), serde_json::json!("auto"))].into());
