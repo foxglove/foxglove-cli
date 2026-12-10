@@ -1964,6 +1964,71 @@ fn session_manifest_commands_use_the_revision_precondition() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
+fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
+    const PATH: &str = "/v1/sessions/ses_one/manifest";
+    const REVISION: &str = "b587a570-d9a5-40c2-87da-edba28b3005f";
+    let workspace = Workspace::new();
+    let snapshot = serde_json::json!({
+        "revision": REVISION,
+        "items": [
+            {"filename": "drive.mcap", "status": "awaiting"},
+            {"recordingKey": "front-camera", "status": "complete", "recordingId": "rec_one"},
+        ],
+    });
+    let server = Server::new(vec![
+        Reply::json("GET", PATH, &snapshot.to_string()),
+        Reply::json("PUT", PATH, &snapshot.to_string()),
+    ]);
+    let output = run(
+        &workspace,
+        &server,
+        &["sessions", "manifest", "get", "ses_one"],
+    );
+    assert_success(&output);
+    let mut saved: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    saved["items"][0]["filename"] = serde_json::json!("edited.mcap");
+    fs::write(workspace.0.join("saved.json"), saved.to_string()).unwrap();
+    fs::write(workspace.0.join("manifest.json"), SESSION_MANIFEST_INPUT).unwrap();
+
+    for (file, flags, message) in [
+        ("saved.json", &["--if-missing"][..], "cannot be combined"),
+        (
+            "saved.json",
+            &["--previous-revision", REVISION],
+            "cannot be combined",
+        ),
+        (
+            "manifest.json",
+            &[],
+            "when the manifest file has no revision",
+        ),
+    ] {
+        let mut args = vec!["sessions", "manifest", "set", "ses_one", file];
+        args.extend_from_slice(flags);
+        let output = run(&workspace, &server, &args);
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+
+    let output = run(
+        &workspace,
+        &server,
+        &["sessions", "manifest", "set", "ses_one", "saved.json"],
+    );
+    assert_success(&output);
+    let requests = server.finish();
+    assert_eq!(
+        json_body(&requests[1]),
+        serde_json::json!({
+            "previousRevision": REVISION,
+            "items": [{"filename": "edited.mcap"}, {"recordingKey": "front-camera"}],
+        }),
+    );
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
 fn session_key_edit_sends_string_or_null_without_other_changes() {
     let workspace = Workspace::new();
     for (flags, expected_body, expected_stderr) in [

@@ -320,9 +320,20 @@ foxglove sessions manifest set drive-42 manifest.json --if-missing
 foxglove sessions manifest get drive-41
 ```
 
-To replace or delete a manifest, pass the current revision returned by
-`manifest get`. A successful replacement returns the saved revision. Deleting
-the manifest keeps the session's recordings.
+To replace a manifest, save the output of `manifest get` and edit its expected
+recordings. The saved revision guards against concurrent changes. The CLI ignores
+the read-only `status` and `recordingId` fields.
+
+```sh
+foxglove sessions manifest get drive-41 > saved.json
+# Edit the items in saved.json.
+foxglove sessions manifest set drive-41 saved.json
+```
+
+To replace a manifest from a file that contains only selectors, pass the current
+revision with `--previous-revision`. When the file contains a revision, use
+that revision alone. Deleting a manifest requires the current revision and keeps
+the session's recordings.
 
 ```sh
 foxglove sessions manifest set drive-41 manifest.json --previous-revision "$revision"

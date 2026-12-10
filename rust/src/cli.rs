@@ -2910,16 +2910,16 @@ enum SessionManifestCommand {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("precondition").args(["previous_revision", "if_missing"]).required(true)))]
+#[command(group(ArgGroup::new("precondition").args(["previous_revision", "if_missing"])))]
 pub(crate) struct SessionManifestSetArgs {
     #[command(flatten)]
     pub(crate) lookup: SessionLookupArgs,
-    #[arg(value_name = "FILE", value_hint = ValueHint::FilePath, help = SESSION_MANIFEST_FILE_HELP)]
+    #[arg(value_name = "FILE", value_hint = ValueHint::FilePath, help = "JSON from manifest get, or a JSON file with filename or recordingKey selectors in an items array. Files without a revision require --previous-revision or --if-missing")]
     pub(crate) file: std::path::PathBuf,
     #[arg(long, value_name = "REVISION", value_parser = parse_id, help = "Replace the manifest only if its current revision matches")]
     pub(crate) previous_revision: Option<String>,
     #[arg(long, help = "Create only if the session has no manifest")]
-    if_missing: bool,
+    pub(crate) if_missing: bool,
 }
 
 #[derive(Debug, Args)]

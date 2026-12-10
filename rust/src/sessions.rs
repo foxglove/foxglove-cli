@@ -1,7 +1,7 @@
 //! Session commands.
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -338,11 +338,67 @@ enum ManifestSelector {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum SetManifestInput {
+    Saved {
+        revision: String,
+        items: Vec<Map<String, Value>>,
+    },
+    Selectors(ManifestInput),
+}
+
+impl SetManifestInput {
+    fn into_request(
+        self,
+        previous_revision: Option<&str>,
+        if_missing: bool,
+    ) -> Result<SetManifestRequest, String> {
+        match self {
+            Self::Saved { revision, items } => {
+                if previous_revision.is_some() || if_missing {
+                    return Err(
+                        "A saved manifest revision cannot be combined with --previous-revision or --if-missing"
+                            .to_owned(),
+                    );
+                }
+                if revision.trim().is_empty() {
+                    return Err("The saved manifest revision cannot be empty".to_owned());
+                }
+                let items = items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, mut item)| {
+                        item.remove("status");
+                        item.remove("recordingId");
+                        serde_json::from_value(Value::Object(item)).map_err(|error| {
+                            format!("Invalid manifest item {}: {error}", index + 1)
+                        })
+                    })
+                    .collect::<Result<_, _>>()?;
+                Ok(SetManifestRequest {
+                    items,
+                    previous_revision: Some(revision),
+                })
+            }
+            Self::Selectors(manifest) if previous_revision.is_some() || if_missing => {
+                Ok(SetManifestRequest {
+                    items: manifest.items,
+                    previous_revision: previous_revision.map(str::to_owned),
+                })
+            }
+            Self::Selectors(_) => {
+                Err("Specify --previous-revision or --if-missing when the manifest file has no revision".to_owned())
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SetManifestRequest<'a> {
+struct SetManifestRequest {
     items: Vec<ManifestSelector>,
-    previous_revision: Option<&'a str>,
+    previous_revision: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -353,7 +409,7 @@ struct DeleteManifestQuery<'a> {
     previous_revision: &'a str,
 }
 
-async fn read_manifest(path: &Path) -> Result<ManifestInput, String> {
+async fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let raw = tokio::fs::read(path)
         .await
         .map_err(|error| format!("Failed to read manifest {}: {error}", path.display()))?;
@@ -468,8 +524,12 @@ pub(crate) async fn get_manifest(runtime: &Runtime, args: &SessionLookupArgs) ->
 }
 
 pub(crate) async fn set_manifest(runtime: &Runtime, args: &SessionManifestSetArgs) -> Outcome {
-    let manifest = match read_manifest(&args.file).await {
+    let manifest = match read_manifest::<SetManifestInput>(&args.file).await {
         Ok(manifest) => manifest,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
+    let request = match manifest.into_request(args.previous_revision.as_deref(), args.if_missing) {
+        Ok(request) => request,
         Err(error) => return Outcome::failure(format!("{error}\n")),
     };
     let query = ProjectQuery {
@@ -478,10 +538,6 @@ pub(crate) async fn set_manifest(runtime: &Runtime, args: &SessionManifestSetArg
             .project_id
             .clone()
             .or_project(&runtime.project_id),
-    };
-    let request = SetManifestRequest {
-        items: manifest.items,
-        previous_revision: args.previous_revision.as_deref(),
     };
     match runtime
         .client

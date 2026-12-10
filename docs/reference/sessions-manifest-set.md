@@ -7,14 +7,14 @@
 ```text
 Create or replace a manifest and print the saved manifest as JSON
 
-Usage: foxglove sessions manifest set [OPTIONS] <--previous-revision <REVISION>|--if-missing> <SESSION_ID_OR_KEY> <FILE>
+Usage: foxglove sessions manifest set [OPTIONS] <SESSION_ID_OR_KEY> <FILE>
 
 Arguments:
   <SESSION_ID_OR_KEY>
 
 
   <FILE>
-          JSON file with expected recordings, e.g. {"items":[{"filename":"drive.mcap"},{"recordingKey":"front-camera"}]}
+          JSON from manifest get, or a JSON file with filename or recordingKey selectors in an items array. Files without a revision require --previous-revision or --if-missing
 
 Options:
       --client-id <CLIENT_ID>
