@@ -1970,6 +1970,7 @@ fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
     let workspace = Workspace::new();
     let snapshot = serde_json::json!({
         "revision": REVISION,
+        "updatedAt": "2024-01-02T03:04:05Z",
         "items": [
             {"filename": "drive.mcap", "status": "awaiting"},
             {"recordingKey": "front-camera", "status": "complete", "recordingId": "rec_one"},
