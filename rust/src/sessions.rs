@@ -4,15 +4,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
-use crate::api::encode_path_segment;
+use crate::api::{encode_path_segment, ApiError};
 use crate::cli::{
-    SessionAddArgs, SessionEditArgs, SessionListArgs, SessionLookupArgs,
-    SessionRecordingMutationArgs,
+    SessionAddArgs, SessionEditArgs, SessionListArgs, SessionLookupArgs, SessionManifestDeleteArgs,
+    SessionManifestSetArgs, SessionRecordingMutationArgs,
 };
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
 use crate::episodes::parse_time_range;
-use crate::output::{escape_terminal_text, Format};
+use crate::output::{escape_terminal_text, render_json, Format};
 use crate::records::{
     fetch_list, format_output, is_zero, null_to_default, DeviceSummary, ProjectFallback, Record,
     DEFAULT_LIST_LIMIT,
@@ -315,6 +316,49 @@ struct CreateSessionRequest {
     recording_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     properties: Option<BTreeMap<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest: Option<ManifestInput>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestInput {
+    items: Vec<ManifestSelector>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum ManifestSelector {
+    Filename {
+        filename: String,
+    },
+    RecordingKey {
+        #[serde(rename = "recordingKey")]
+        recording_key: String,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetManifestRequest<'a> {
+    items: Vec<ManifestSelector>,
+    previous_revision: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteManifestQuery<'a> {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    project_id: String,
+    previous_revision: &'a str,
+}
+
+async fn read_manifest(path: &Path) -> Result<ManifestInput, String> {
+    let raw = tokio::fs::read(path)
+        .await
+        .map_err(|error| format!("Failed to read manifest {}: {error}", path.display()))?;
+    serde_json::from_slice(&raw)
+        .map_err(|error| format!("Invalid manifest JSON in {}: {error}", path.display()))
 }
 
 #[derive(Deserialize)]
@@ -350,6 +394,14 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
             "--project-id is required when creating a session without a device or recordings\n",
         );
     }
+    let manifest = if let Some(file) = &args.manifest {
+        match read_manifest(file).await {
+            Ok(manifest) => Some(manifest),
+            Err(error) => return Outcome::failure(format!("{error}\n")),
+        }
+    } else {
+        None
+    };
     let properties = match properties(runtime, "session", &args.property).await {
         Ok(properties) => properties,
         Err(error) => return Outcome::failure(format!("Failed to create session: {error}\n")),
@@ -360,6 +412,7 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
         project_id,
         recording_ids: args.recording_id.clone(),
         properties,
+        manifest,
     };
     match runtime
         .client
@@ -374,6 +427,91 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
             Outcome::notice(stderr)
         }
         Err(error) => Outcome::failure(format!("Failed to create session: {error}\n")),
+    }
+}
+
+fn manifest_endpoint(session: &str) -> String {
+    format!("/v1/sessions/{}/manifest", encode_path_segment(session))
+}
+
+fn manifest_json(manifest: &Value) -> Outcome {
+    let mut stdout = Vec::new();
+    match render_json(&mut stdout, manifest) {
+        Ok(()) => Outcome::success(stdout),
+        Err(error) => Outcome::failure(format!("Failed to render manifest: {error}\n")),
+    }
+}
+
+fn manifest_error(action: &str, error: &ApiError) -> Outcome {
+    let hint = if matches!(error, ApiError::Response { status: 409, .. }) {
+        "\nRun `foxglove sessions manifest get` to check the current revision."
+    } else {
+        ""
+    };
+    Outcome::failure(format!(
+        "Failed to {action} session manifest: {error}{hint}\n"
+    ))
+}
+
+pub(crate) async fn get_manifest(runtime: &Runtime, args: &SessionLookupArgs) -> Outcome {
+    let query = ProjectQuery {
+        project_id: args.project_id.clone().or_project(&runtime.project_id),
+    };
+    match runtime
+        .client
+        .get::<_, Value>(&manifest_endpoint(&args.session), &query)
+        .await
+    {
+        Ok(manifest) => manifest_json(&manifest),
+        Err(error) => manifest_error("get", &error),
+    }
+}
+
+pub(crate) async fn set_manifest(runtime: &Runtime, args: &SessionManifestSetArgs) -> Outcome {
+    let manifest = match read_manifest(&args.file).await {
+        Ok(manifest) => manifest,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
+    let query = ProjectQuery {
+        project_id: args
+            .lookup
+            .project_id
+            .clone()
+            .or_project(&runtime.project_id),
+    };
+    let request = SetManifestRequest {
+        items: manifest.items,
+        previous_revision: args.previous_revision.as_deref(),
+    };
+    match runtime
+        .client
+        .put::<_, _, Value>(&manifest_endpoint(&args.lookup.session), &query, &request)
+        .await
+    {
+        Ok(manifest) => manifest_json(&manifest),
+        Err(error) => manifest_error("set", &error),
+    }
+}
+
+pub(crate) async fn delete_manifest(
+    runtime: &Runtime,
+    args: &SessionManifestDeleteArgs,
+) -> Outcome {
+    let query = DeleteManifestQuery {
+        project_id: args
+            .lookup
+            .project_id
+            .clone()
+            .or_project(&runtime.project_id),
+        previous_revision: &args.previous_revision,
+    };
+    match runtime
+        .client
+        .delete_with_query(&manifest_endpoint(&args.lookup.session), &query)
+        .await
+    {
+        Ok(()) => Outcome::notice("Session manifest deleted\n"),
+        Err(error) => manifest_error("delete", &error),
     }
 }
 
@@ -503,6 +641,7 @@ mod tests {
             project_id: String::new(),
             recording_ids: recording_ids.iter().map(|&id| id.to_owned()).collect(),
             properties: None,
+            manifest: None,
         };
         assert_eq!(
             serde_json::to_value(request(Some("dev_1"), &[])).unwrap(),

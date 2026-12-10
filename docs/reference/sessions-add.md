@@ -27,6 +27,9 @@ Options:
 
           [default: false]
 
+      --manifest <FILE>
+          JSON file with expected recordings, e.g. {"items":[{"filename":"drive.mcap"},{"recordingKey":"front-camera"}]}
+
       --key <KEY>
           Session key, unique within the project (cannot start or end with whitespace)
 
