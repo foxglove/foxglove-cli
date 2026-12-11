@@ -2,6 +2,7 @@
 
 use comfy_table::{ColumnConstraint, ContentArrangement, LineStyle, Table, TableStyle};
 use serde::Serialize;
+use serde_json::ser::{Formatter, Serializer};
 use std::io::{self, IsTerminal, Write};
 
 /// Supported list-command output formats.
@@ -13,14 +14,38 @@ pub enum Format {
     Csv,
 }
 
-/// Render a JSON value using `serde_json`'s normal compact representation.
+/// Render compact JSON with terminal control and bidirectional formatting
+/// characters escaped. The escapes preserve the decoded JSON values.
 ///
 /// # Errors
 ///
 /// Returns any serialization or output-write error.
 pub fn render_json(writer: &mut dyn Write, value: &(impl Serialize + ?Sized)) -> io::Result<()> {
-    serde_json::to_writer(&mut *writer, value).map_err(io::Error::other)?;
+    value
+        .serialize(&mut Serializer::with_formatter(&mut *writer, TerminalJson))
+        .map_err(io::Error::other)?;
     writer.write_all(b"\n")
+}
+
+struct TerminalJson;
+
+impl Formatter for TerminalJson {
+    fn write_string_fragment<W: Write + ?Sized>(
+        &mut self,
+        writer: &mut W,
+        fragment: &str,
+    ) -> io::Result<()> {
+        let bytes = fragment.as_bytes();
+        let mut start = 0;
+        for (index, character) in fragment.char_indices() {
+            if matches!(character, '\u{007f}'..='\u{009f}') || is_bidi_control(character) {
+                writer.write_all(&bytes[start..index])?;
+                write!(writer, "\\u{:04x}", u32::from(character))?;
+                start = index + character.len_utf8();
+            }
+        }
+        writer.write_all(&bytes[start..])
+    }
 }
 
 /// Render RFC 4180-style CSV, including the header for an empty result.
@@ -99,16 +124,20 @@ pub(crate) fn escape_terminal_text(text: &str) -> String {
     for c in text.chars() {
         match c {
             '\r' | '\n' => escaped.push_str("\\n"),
-            // The `matches!` list is Unicode's Bidi_Control set, which reorders later text.
-            c if c.is_control()
-                || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') =>
-            {
+            c if c.is_control() || is_bidi_control(c) => {
                 escaped.extend(c.escape_debug());
             }
             c => escaped.push(c),
         }
     }
     escaped
+}
+
+fn is_bidi_control(character: char) -> bool {
+    matches!(
+        character,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 fn terminal_width() -> Option<u16> {
@@ -173,6 +202,26 @@ mod tests {
         let mut output = Vec::new();
         render_json(&mut output, &vec![serde_json::json!({"id": "one"})]).unwrap();
         assert_eq!(output, b"[{\"id\":\"one\"}]\n");
+    }
+
+    #[test]
+    fn json_escapes_terminal_controls_without_changing_keys_or_values() {
+        let value = serde_json::json!({
+            "label\u{202e}": ["é\u{007f}\u{0085}日本語\u{2069}\n\u{001b}", r"\u0085"]
+        });
+        let mut output = Vec::new();
+        render_json(&mut output, &value).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&output).unwrap(),
+            concat!(
+                r#"{"label\u202e":["é\u007f\u0085日本語\u2069\n\u001b","\\u0085"]}"#,
+                "\n"
+            )
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output).unwrap(),
+            value
+        );
     }
 
     #[test]

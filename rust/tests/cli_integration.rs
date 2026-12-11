@@ -1973,7 +1973,7 @@ fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
         "updatedAt": "2024-01-02T03:04:05Z",
         "items": [
             {"filename": "drive.mcap", "status": "awaiting"},
-            {"recordingKey": "front-camera", "status": "complete", "recordingId": "rec_one"},
+            {"recordingKey": "front\u{0085}camera", "status": "complete", "recordingId": "rec_one"},
         ],
     });
     let server = Server::new(vec![
@@ -1986,6 +1986,9 @@ fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
         &["sessions", "manifest", "get", "ses_one"],
     );
     assert_success(&output);
+    assert!(std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .contains(r"front\u0085camera"));
     let mut saved: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     saved["items"][0]["filename"] = serde_json::json!("edited.mcap");
     fs::write(workspace.0.join("saved.json"), saved.to_string()).unwrap();
@@ -2023,7 +2026,7 @@ fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
         json_body(&requests[1]),
         serde_json::json!({
             "previousRevision": REVISION,
-            "items": [{"filename": "edited.mcap"}, {"recordingKey": "front-camera"}],
+            "items": [{"filename": "edited.mcap"}, {"recordingKey": "front\u{0085}camera"}],
         }),
     );
 }
