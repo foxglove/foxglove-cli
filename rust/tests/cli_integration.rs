@@ -1787,8 +1787,9 @@ fn session_list_sends_filters_and_renders_recording_ranges() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
-fn session_add_sends_key() {
+fn session_add_sends_key_and_optional_manifest() {
     let workspace = Workspace::new();
+    std::fs::write(workspace.0.join("manifest.json"), SESSION_MANIFEST_INPUT).unwrap();
     let server = Server::new(vec![Reply::json(
         "POST",
         "/v1/sessions",
@@ -1804,6 +1805,8 @@ fn session_add_sends_key() {
             "dev_one",
             "--key",
             "drive-41",
+            "--manifest",
+            "manifest.json",
         ],
     );
     assert_success(&output);
@@ -1815,7 +1818,11 @@ fn session_add_sends_key() {
     assert_eq!(requests.len(), 1);
     assert_eq!(
         json_body(&requests[0]),
-        serde_json::json!({"deviceId": "dev_one", "key": "drive-41"})
+        serde_json::json!({
+            "deviceId": "dev_one",
+            "key": "drive-41",
+            "manifest": serde_json::from_str::<serde_json::Value>(SESSION_MANIFEST_INPUT).unwrap(),
+        })
     );
 
     let server = Server::new(vec![
@@ -1853,6 +1860,176 @@ fn session_add_sends_key() {
 }
 
 const SESSION_PROPERTIES: &str = r#"[{"id":"cp_laps","key":"laps","label":"Laps","resourceType":"session","valueType":"number","hasAssociatedData":false}]"#;
+const SESSION_MANIFEST_INPUT: &str =
+    r#"{"items":[{"filename":"drive.mcap"},{"recordingKey":"front-camera"}]}"#;
+
+#[test]
+#[ignore = "requires loopback sockets"]
+fn session_manifest_commands_use_the_revision_precondition() {
+    const PATH: &str = "/v1/sessions/drive%2F41/manifest";
+    const REVISION: &str = "b587a570-d9a5-40c2-87da-edba28b3005f";
+    let workspace = Workspace::new();
+    std::fs::write(workspace.0.join("manifest.json"), SESSION_MANIFEST_INPUT).unwrap();
+    let manifest = serde_json::json!({
+        "revision": REVISION,
+        "items": [
+            {"filename": "drive.mcap", "status": "awaiting"},
+            {"recordingKey": "front-camera", "status": "complete", "recordingId": "rec_one"},
+        ]
+    });
+    let response = manifest.to_string();
+    let server = Server::new(vec![
+        Reply::json("GET", PATH, &response),
+        Reply::json("PUT", PATH, &response),
+        Reply::json("PUT", PATH, &response),
+        Reply {
+            status: 409,
+            ..Reply::json("DELETE", PATH, r#"{"error":"Manifest revision mismatch"}"#)
+        },
+        Reply {
+            status: 204,
+            ..Reply::json("DELETE", PATH, "")
+        },
+    ]);
+    let run = |args: &[&str]| {
+        Process::spawn(
+            workspace
+                .command(&server.url)
+                .env("FOXGLOVE_DEFAULT_PROJECT_ID", "default-project")
+                .args(["sessions", "manifest"])
+                .args(args),
+        )
+        .finish()
+    };
+    for args in [
+        &["get", "drive/41"][..],
+        &["set", "drive/41", "manifest.json", "--if-missing"],
+        &[
+            "set",
+            "drive/41",
+            "manifest.json",
+            "--previous-revision",
+            REVISION,
+            "--project-id",
+            "explicit-project",
+        ],
+    ] {
+        let output = run(args);
+        assert_success(&output);
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(json, manifest);
+    }
+
+    let output = run(&[
+        "delete",
+        "drive/41",
+        "--previous-revision",
+        "11111111-1111-4111-8111-111111111111",
+    ]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Manifest revision mismatch"), "{stderr}");
+    assert!(
+        stderr.contains("foxglove sessions manifest get"),
+        "{stderr}"
+    );
+
+    let output = run(&["delete", "drive/41", "--previous-revision", REVISION]);
+    assert_success(&output);
+    assert!(output.stdout.is_empty());
+
+    let requests = server.finish();
+    assert_eq!(
+        query_pairs(&requests[0]),
+        expected_pairs(&[("projectId", "default-project")])
+    );
+    let mut expected: serde_json::Value = serde_json::from_str(SESSION_MANIFEST_INPUT).unwrap();
+    expected["previousRevision"] = serde_json::Value::Null;
+    assert_eq!(json_body(&requests[1]), expected);
+    expected["previousRevision"] = serde_json::json!(REVISION);
+    assert_eq!(json_body(&requests[2]), expected);
+    assert_eq!(
+        query_pairs(&requests[2]),
+        expected_pairs(&[("projectId", "explicit-project")])
+    );
+    assert_eq!(
+        query_pairs(&requests[4]),
+        expected_pairs(&[
+            ("projectId", "default-project"),
+            ("previousRevision", REVISION),
+        ])
+    );
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
+fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
+    const PATH: &str = "/v1/sessions/ses_one/manifest";
+    const REVISION: &str = "b587a570-d9a5-40c2-87da-edba28b3005f";
+    let workspace = Workspace::new();
+    let snapshot = serde_json::json!({
+        "revision": REVISION,
+        "updatedAt": "2024-01-02T03:04:05Z",
+        "items": [
+            {"filename": "drive.mcap", "status": "awaiting"},
+            {"recordingKey": "front\u{0085}camera", "status": "complete", "recordingId": "rec_one"},
+        ],
+    });
+    let server = Server::new(vec![
+        Reply::json("GET", PATH, &snapshot.to_string()),
+        Reply::json("PUT", PATH, &snapshot.to_string()),
+    ]);
+    let output = run(
+        &workspace,
+        &server,
+        &["sessions", "manifest", "get", "ses_one"],
+    );
+    assert_success(&output);
+    assert!(std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .contains(r"front\u0085camera"));
+    let mut saved: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    saved["items"][0]["filename"] = serde_json::json!("edited.mcap");
+    fs::write(workspace.0.join("saved.json"), saved.to_string()).unwrap();
+    fs::write(workspace.0.join("manifest.json"), SESSION_MANIFEST_INPUT).unwrap();
+
+    for (file, flags, message) in [
+        ("saved.json", &["--if-missing"][..], "cannot be combined"),
+        (
+            "saved.json",
+            &["--previous-revision", REVISION],
+            "cannot be combined",
+        ),
+        (
+            "manifest.json",
+            &[],
+            "when the manifest file has no revision",
+        ),
+    ] {
+        let mut args = vec!["sessions", "manifest", "set", "ses_one", file];
+        args.extend_from_slice(flags);
+        let output = run(&workspace, &server, &args);
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+
+    let output = run(
+        &workspace,
+        &server,
+        &["sessions", "manifest", "set", "ses_one", "saved.json"],
+    );
+    assert_success(&output);
+    let requests = server.finish();
+    assert_eq!(
+        json_body(&requests[1]),
+        serde_json::json!({
+            "previousRevision": REVISION,
+            "items": [{"filename": "edited.mcap"}, {"recordingKey": "front\u{0085}camera"}],
+        }),
+    );
+}
 
 #[test]
 #[ignore = "requires loopback sockets"]
@@ -2805,6 +2982,24 @@ fn blank_and_conflicting_filters_are_rejected() {
         &["pending-imports", "list", "--key", ""],
         &["sessions", "add", "--device-id", " "],
         &["sessions", "add", "--recording-id", " "],
+        &[
+            "sessions",
+            "manifest",
+            "delete",
+            "ses_one",
+            "--previous-revision",
+            " ",
+        ],
+        &[
+            "sessions",
+            "manifest",
+            "set",
+            "ses_one",
+            "manifest.json",
+            "--previous-revision",
+            "revision",
+            "--if-missing",
+        ],
         &[
             "recordings",
             "list",

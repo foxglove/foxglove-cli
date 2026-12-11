@@ -810,6 +810,27 @@ impl FoxgloveClient {
         self.send_json_created(Method::PUT, endpoint, body).await
     }
 
+    /// Execute an authenticated JSON PUT with query parameters and decode its JSON response.
+    ///
+    /// # Errors
+    ///
+    /// Returns the mapped API, transport, or response-decoding error.
+    pub async fn put<Q, B, T>(&self, endpoint: &str, query: &Q, body: &B) -> Result<T, ApiError>
+    where
+        Q: Serialize + ?Sized,
+        B: Serialize + ?Sized,
+        T: DeserializeOwned,
+    {
+        self.send_json_with_query(
+            Method::PUT,
+            endpoint,
+            query,
+            Some(body),
+            Some(&CancellationToken::new()),
+        )
+        .await
+    }
+
     /// Execute an authenticated JSON PATCH and decode its JSON response.
     ///
     /// # Errors
@@ -875,6 +896,9 @@ impl FoxgloveClient {
     {
         let request = self.request(Method::DELETE, endpoint)?.query(query);
         let response = self.send(request, Some(&CancellationToken::new())).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            return Ok(());
+        }
         ensure_ok(response).await
     }
 

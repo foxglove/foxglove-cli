@@ -15,6 +15,7 @@ Commands:
   edit        Change a session's key or custom properties
   get         Get a session by ID or key
   list        List sessions in your organization
+  manifest    Manage the expected recordings for a session
   recordings  List, add, or remove recordings in a session
   help        Print this message or the help of the given subcommand(s)
 
@@ -41,4 +42,5 @@ Options:
 - [`foxglove sessions edit`](sessions-edit.md)
 - [`foxglove sessions get`](sessions-get.md)
 - [`foxglove sessions list`](sessions-list.md)
+- [`foxglove sessions manifest`](sessions-manifest.md)
 - [`foxglove sessions recordings`](sessions-recordings.md)

@@ -1,18 +1,19 @@
 //! Session commands.
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
-use crate::api::encode_path_segment;
+use crate::api::{encode_path_segment, ApiError};
 use crate::cli::{
-    SessionAddArgs, SessionEditArgs, SessionListArgs, SessionLookupArgs,
-    SessionRecordingMutationArgs,
+    SessionAddArgs, SessionEditArgs, SessionListArgs, SessionLookupArgs, SessionManifestDeleteArgs,
+    SessionManifestSetArgs, SessionRecordingMutationArgs,
 };
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
 use crate::episodes::parse_time_range;
-use crate::output::{escape_terminal_text, Format};
+use crate::output::{escape_terminal_text, render_json, Format};
 use crate::records::{
     fetch_list, format_output, is_zero, null_to_default, DeviceSummary, ProjectFallback, Record,
     DEFAULT_LIST_LIMIT,
@@ -315,6 +316,146 @@ struct CreateSessionRequest {
     recording_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     properties: Option<BTreeMap<String, Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest: Option<ManifestInput>,
+}
+
+#[derive(Serialize)]
+struct ManifestInput {
+    items: Vec<ManifestSelector>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ManifestSelector {
+    Filename {
+        filename: String,
+    },
+    RecordingKey {
+        #[serde(rename = "recordingKey")]
+        recording_key: String,
+    },
+}
+
+#[derive(Deserialize)]
+struct ManifestFile {
+    items: Vec<Value>,
+    #[serde(default, deserialize_with = "deserialize_manifest_revision")]
+    revision: Option<String>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+fn deserialize_manifest_revision<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+impl ManifestFile {
+    fn into_create_input(self) -> Result<ManifestInput, String> {
+        if self.revision.is_some() {
+            return Err("A session creation manifest must contain only expected recordings; remove the saved revision and read-only item fields".to_owned());
+        }
+        Ok(ManifestInput {
+            items: self.into_selectors()?,
+        })
+    }
+
+    fn into_set_request(
+        self,
+        previous_revision: Option<&str>,
+        if_missing: bool,
+    ) -> Result<SetManifestRequest, String> {
+        let previous_revision = match &self.revision {
+            Some(revision) => {
+                if previous_revision.is_some() || if_missing {
+                    return Err(
+                        "A saved manifest revision cannot be combined with --previous-revision or --if-missing"
+                            .to_owned(),
+                    );
+                }
+                if revision.trim().is_empty() {
+                    return Err("The saved manifest revision cannot be empty".to_owned());
+                }
+                Some(revision.clone())
+            }
+            None if previous_revision.is_some() || if_missing => {
+                previous_revision.map(str::to_owned)
+            }
+            None => {
+                return Err("Specify --previous-revision or --if-missing when the manifest file has no revision".to_owned());
+            }
+        };
+        Ok(SetManifestRequest {
+            items: self.into_selectors()?,
+            previous_revision,
+        })
+    }
+
+    fn into_selectors(self) -> Result<Vec<ManifestSelector>, String> {
+        let saved = self.revision.is_some();
+        if !saved {
+            if let Some(field) = self.extra.keys().next() {
+                return Err(format!("Unknown manifest field {field:?}"));
+            }
+        }
+        self.items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| {
+                manifest_selector(item, saved)
+                    .map_err(|error| format!("Invalid manifest item {}: {error}", index + 1))
+            })
+            .collect()
+    }
+}
+
+fn manifest_selector(item: Value, saved: bool) -> Result<ManifestSelector, String> {
+    let Value::Object(mut item) = item else {
+        return Err("expected an object with a filename or recordingKey".to_owned());
+    };
+    if saved {
+        item.remove("status");
+        item.remove("recordingId");
+    }
+    let filename = item.remove("filename");
+    let recording_key = item.remove("recordingKey");
+    if let Some(extra) = item.keys().next() {
+        return Err(format!("unknown field {extra:?}"));
+    }
+    match (filename, recording_key) {
+        (Some(Value::String(filename)), None) => Ok(ManifestSelector::Filename { filename }),
+        (None, Some(Value::String(recording_key))) => {
+            Ok(ManifestSelector::RecordingKey { recording_key })
+        }
+        (Some(_), None) => Err("filename must be a string".to_owned()),
+        (None, Some(_)) => Err("recordingKey must be a string".to_owned()),
+        _ => Err("expected exactly one of filename or recordingKey".to_owned()),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetManifestRequest {
+    items: Vec<ManifestSelector>,
+    previous_revision: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteManifestQuery<'a> {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    project_id: String,
+    previous_revision: &'a str,
+}
+
+async fn read_manifest(path: &Path) -> Result<ManifestFile, String> {
+    let raw = tokio::fs::read(path)
+        .await
+        .map_err(|error| format!("Failed to read manifest {}: {error}", path.display()))?;
+    serde_json::from_slice(&raw)
+        .map_err(|error| format!("Invalid manifest JSON in {}: {error}", path.display()))
 }
 
 #[derive(Deserialize)]
@@ -350,6 +491,17 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
             "--project-id is required when creating a session without a device or recordings\n",
         );
     }
+    let manifest = if let Some(file) = &args.manifest {
+        match read_manifest(file)
+            .await
+            .and_then(ManifestFile::into_create_input)
+        {
+            Ok(manifest) => Some(manifest),
+            Err(error) => return Outcome::failure(format!("{error}\n")),
+        }
+    } else {
+        None
+    };
     let properties = match properties(runtime, "session", &args.property).await {
         Ok(properties) => properties,
         Err(error) => return Outcome::failure(format!("Failed to create session: {error}\n")),
@@ -360,6 +512,7 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
         project_id,
         recording_ids: args.recording_id.clone(),
         properties,
+        manifest,
     };
     match runtime
         .client
@@ -374,6 +527,89 @@ pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Out
             Outcome::notice(stderr)
         }
         Err(error) => Outcome::failure(format!("Failed to create session: {error}\n")),
+    }
+}
+
+fn manifest_endpoint(session: &str) -> String {
+    format!("/v1/sessions/{}/manifest", encode_path_segment(session))
+}
+
+fn manifest_json(manifest: &Value) -> Outcome {
+    let mut stdout = Vec::new();
+    match render_json(&mut stdout, manifest) {
+        Ok(()) => Outcome::success(stdout),
+        Err(error) => Outcome::failure(format!("Failed to render manifest: {error}\n")),
+    }
+}
+
+fn manifest_error(action: &str, error: &ApiError) -> Outcome {
+    let hint = if matches!(error, ApiError::Response { status: 409, .. }) {
+        "\nRun `foxglove sessions manifest get` to check the current revision."
+    } else {
+        ""
+    };
+    Outcome::failure(format!(
+        "Failed to {action} session manifest: {error}{hint}\n"
+    ))
+}
+
+pub(crate) async fn get_manifest(runtime: &Runtime, args: &SessionLookupArgs) -> Outcome {
+    let query = ProjectQuery {
+        project_id: args.project_id.clone().or_project(&runtime.project_id),
+    };
+    match runtime
+        .client
+        .get::<_, Value>(&manifest_endpoint(&args.session), &query)
+        .await
+    {
+        Ok(manifest) => manifest_json(&manifest),
+        Err(error) => manifest_error("get", &error),
+    }
+}
+
+pub(crate) async fn set_manifest(runtime: &Runtime, args: &SessionManifestSetArgs) -> Outcome {
+    let request = match read_manifest(&args.file).await.and_then(|manifest| {
+        manifest.into_set_request(args.previous_revision.as_deref(), args.if_missing)
+    }) {
+        Ok(request) => request,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
+    let query = ProjectQuery {
+        project_id: args
+            .lookup
+            .project_id
+            .clone()
+            .or_project(&runtime.project_id),
+    };
+    match runtime
+        .client
+        .put::<_, _, Value>(&manifest_endpoint(&args.lookup.session), &query, &request)
+        .await
+    {
+        Ok(manifest) => manifest_json(&manifest),
+        Err(error) => manifest_error("set", &error),
+    }
+}
+
+pub(crate) async fn delete_manifest(
+    runtime: &Runtime,
+    args: &SessionManifestDeleteArgs,
+) -> Outcome {
+    let query = DeleteManifestQuery {
+        project_id: args
+            .lookup
+            .project_id
+            .clone()
+            .or_project(&runtime.project_id),
+        previous_revision: &args.previous_revision,
+    };
+    match runtime
+        .client
+        .delete_with_query(&manifest_endpoint(&args.lookup.session), &query)
+        .await
+    {
+        Ok(()) => Outcome::notice("Session manifest deleted\n"),
+        Err(error) => manifest_error("delete", &error),
     }
 }
 
@@ -491,9 +727,53 @@ pub(crate) async fn patch_session_recordings(
 
 #[cfg(test)]
 mod tests {
-    use super::{session_outcome, session_patch, CreateSessionRequest, Session};
+    use super::{session_outcome, session_patch, CreateSessionRequest, ManifestFile, Session};
     use crate::cli::SessionEditArgs;
     use crate::records::Record;
+    use serde_json::Value;
+
+    #[test]
+    fn invalid_manifest_items_identify_the_item_and_rule_in_each_input_mode() {
+        use serde_json::json;
+
+        for (item, expected) in [
+            (
+                json!({"filename": "two.mcap", "recordingKey": "two"}),
+                "expected exactly one of filename or recordingKey",
+            ),
+            (
+                json!({}),
+                "expected exactly one of filename or recordingKey",
+            ),
+            (
+                json!({"filename": "two.mcap", "extra": true}),
+                "unknown field \"extra\"",
+            ),
+            (
+                json!({"recordingKey": null}),
+                "recordingKey must be a string",
+            ),
+            (
+                json!("two.mcap"),
+                "expected an object with a filename or recordingKey",
+            ),
+        ] {
+            let mut raw = json!({"items": [{"filename": "one.mcap"}, item]});
+            let expected = format!("Invalid manifest item 2: {expected}");
+            let read = |raw: &Value| serde_json::from_value::<ManifestFile>(raw.clone()).unwrap();
+            assert_eq!(read(&raw).into_create_input().err().unwrap(), expected);
+            assert_eq!(
+                read(&raw).into_set_request(None, true).err().unwrap(),
+                expected
+            );
+
+            raw["revision"] = json!("b587a570-d9a5-40c2-87da-edba28b3005f");
+            assert_eq!(
+                read(&raw).into_set_request(None, false).err().unwrap(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn a_new_session_sends_only_the_device_and_recordings_given() {
@@ -503,6 +783,7 @@ mod tests {
             project_id: String::new(),
             recording_ids: recording_ids.iter().map(|&id| id.to_owned()).collect(),
             properties: None,
+            manifest: None,
         };
         assert_eq!(
             serde_json::to_value(request(Some("dev_1"), &[])).unwrap(),

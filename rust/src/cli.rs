@@ -2862,9 +2862,13 @@ enum SessionsCommand {
     Get(SessionLookupArgs),
     #[command(about = "List sessions in your organization")]
     List(SessionListArgs),
+    #[command(about = "Manage the expected recordings for a session", subcommand)]
+    Manifest(SessionManifestCommand),
     #[command(about = "List, add, or remove recordings in a session", subcommand)]
     Recordings(SessionRecordingsCommand),
 }
+
+const SESSION_MANIFEST_FILE_HELP: &str = r#"JSON file with expected recordings, e.g. {"items":[{"filename":"drive.mcap"},{"recordingKey":"front-camera"}]}"#;
 
 #[derive(Debug, Args)]
 pub(crate) struct SessionAddArgs {
@@ -2872,6 +2876,8 @@ pub(crate) struct SessionAddArgs {
     pub(crate) device_id: Option<String>,
     #[arg(long, help = "Recording to add to the session; repeat for more. All must belong to one device, or all have no device. The session takes their device when --device-id is omitted", allow_hyphen_values = true, action = clap::ArgAction::Append, value_parser = parse_id)]
     pub(crate) recording_id: Vec<String>,
+    #[arg(long, value_name = "FILE", value_hint = ValueHint::FilePath, help = SESSION_MANIFEST_FILE_HELP)]
+    pub(crate) manifest: Option<std::path::PathBuf>,
     #[arg(
         long,
         help = "Session key, unique within the project (cannot start or end with whitespace)",
@@ -2891,6 +2897,37 @@ pub(crate) struct SessionLookupArgs {
     pub(crate) project_id: Option<String>,
     #[arg(value_name = "SESSION_ID_OR_KEY", value_parser = parse_non_blank)]
     pub(crate) session: String,
+}
+
+#[derive(Debug, Subcommand)]
+enum SessionManifestCommand {
+    #[command(about = "Get the manifest revision and recording statuses as JSON")]
+    Get(SessionLookupArgs),
+    #[command(about = "Create or replace a manifest and print the saved manifest as JSON")]
+    Set(SessionManifestSetArgs),
+    #[command(about = "Delete a manifest while keeping the session's recordings")]
+    Delete(SessionManifestDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(group(ArgGroup::new("precondition").args(["previous_revision", "if_missing"])))]
+pub(crate) struct SessionManifestSetArgs {
+    #[command(flatten)]
+    pub(crate) lookup: SessionLookupArgs,
+    #[arg(value_name = "FILE", value_hint = ValueHint::FilePath, help = "JSON from manifest get, or a JSON file with filename or recordingKey selectors in an items array. Files without a revision require --previous-revision or --if-missing")]
+    pub(crate) file: std::path::PathBuf,
+    #[arg(long, value_name = "REVISION", value_parser = parse_id, help = "Replace the manifest only if its current revision matches")]
+    pub(crate) previous_revision: Option<String>,
+    #[arg(long, help = "Create only if the session has no manifest")]
+    pub(crate) if_missing: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct SessionManifestDeleteArgs {
+    #[command(flatten)]
+    pub(crate) lookup: SessionLookupArgs,
+    #[arg(long, value_name = "REVISION", value_parser = parse_id, help = "Delete the manifest only if its current revision matches")]
+    pub(crate) previous_revision: String,
 }
 
 #[derive(Debug, Args)]
@@ -3404,8 +3441,15 @@ fn command_project_scope(
         CliCommand::Sessions(
             SessionsCommand::Get(args)
             | SessionsCommand::Delete(args)
+            | SessionsCommand::Manifest(SessionManifestCommand::Get(args))
             | SessionsCommand::Recordings(SessionRecordingsCommand::List(args)),
         ) => &args.project_id,
+        CliCommand::Sessions(SessionsCommand::Manifest(SessionManifestCommand::Set(args))) => {
+            &args.lookup.project_id
+        }
+        CliCommand::Sessions(SessionsCommand::Manifest(SessionManifestCommand::Delete(args))) => {
+            &args.lookup.project_id
+        }
         CliCommand::Sessions(SessionsCommand::Recordings(
             SessionRecordingsCommand::Add(args) | SessionRecordingsCommand::Remove(args),
         )) => &args.project_id,
@@ -3896,6 +3940,15 @@ async fn dispatch_session_command(runtime: &runtime::Runtime, command: SessionsC
         SessionsCommand::List(args) => {
             let format = args.format.format;
             sessions::list_sessions(runtime, &args, format).await
+        }
+        SessionsCommand::Manifest(SessionManifestCommand::Get(args)) => {
+            sessions::get_manifest(runtime, &args).await
+        }
+        SessionsCommand::Manifest(SessionManifestCommand::Set(args)) => {
+            sessions::set_manifest(runtime, &args).await
+        }
+        SessionsCommand::Manifest(SessionManifestCommand::Delete(args)) => {
+            sessions::delete_manifest(runtime, &args).await
         }
         SessionsCommand::Recordings(SessionRecordingsCommand::Add(args)) => {
             sessions::patch_session_recordings(runtime, &args, true).await
