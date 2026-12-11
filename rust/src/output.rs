@@ -21,10 +21,15 @@ pub enum Format {
 ///
 /// Returns any serialization or output-write error.
 pub fn render_json(writer: &mut dyn Write, value: &(impl Serialize + ?Sized)) -> io::Result<()> {
-    value
-        .serialize(&mut Serializer::with_formatter(&mut *writer, TerminalJson))
-        .map_err(io::Error::other)?;
+    write_json(writer, value).map_err(io::Error::other)?;
     writer.write_all(b"\n")
+}
+
+pub(crate) fn write_json(
+    writer: &mut dyn Write,
+    value: &(impl Serialize + ?Sized),
+) -> serde_json::Result<()> {
+    value.serialize(&mut Serializer::with_formatter(writer, TerminalJson))
 }
 
 struct TerminalJson;

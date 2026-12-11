@@ -25,6 +25,8 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use serde_json::Value;
 use tokio::io::AsyncRead;
 
+use crate::output::write_json;
+
 pub const MCAP_MAGIC: &[u8] = mcap::MAGIC;
 pub const ROSBAG_MAGIC: &[u8] = b"#ROSBAG V2.0\n";
 // MCAP records have a nine-byte opcode/length prefix. Limit only by what a
@@ -617,7 +619,7 @@ impl Ros1Decoder {
             "string" => {
                 let length = read_u32(input)? as usize;
                 let bytes = read_ros_bytes(input, length)?;
-                serde_json::to_writer(output, &String::from_utf8_lossy(bytes))
+                write_json(output, &String::from_utf8_lossy(bytes))
                     .map_err(|error| Error::Invalid(error.to_string()))?;
             }
             "time" => {
@@ -650,7 +652,7 @@ impl Ros1Decoder {
                     if index > 0 {
                         output.push(b',');
                     }
-                    serde_json::to_writer(&mut *output, &field.name)
+                    write_json(output, &field.name)
                         .map_err(|error| Error::Invalid(error.to_string()))?;
                     output.push(b':');
                     self.write_json_type(&field.ty, input, output)?;

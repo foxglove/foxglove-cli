@@ -14,6 +14,7 @@ use crate::format::{
     Ros1DecoderCache, RosbagConnection, RosbagMessage, RosbagSink, RosbagWriter, Schema,
     MCAP_MAGIC,
 };
+use crate::output::write_json;
 use crate::records::{parse_timestamp_value, ProjectFallback};
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -857,9 +858,11 @@ impl RecordSink for JsonSink<'_> {
                 .protobuf
                 .decode_json(schema, &message.data)
                 .and_then(|value| {
-                    serde_json::to_vec(&value).map_err(|error| {
+                    let mut json = Vec::new();
+                    write_json(&mut json, &value).map_err(|error| {
                         FormatError::Invalid(format!("failed to marshal message: {error}"))
-                    })
+                    })?;
+                    Ok(json)
                 }),
             _ => {
                 let found = if schema.is_some() {
@@ -878,7 +881,7 @@ impl RecordSink for JsonSink<'_> {
             ))
         })?;
         self.stdout.write_all(b"{\"topic\":")?;
-        serde_json::to_writer(&mut *self.stdout, &channel.topic)
+        write_json(self.stdout, &channel.topic)
             .map_err(|error| FormatError::Invalid(format!("failed to write JSON: {error}")))?;
         self.stdout.write_all(b",\"sequence\":")?;
         self.stdout
@@ -1085,20 +1088,24 @@ mod tests {
 
     #[test]
     fn renders_ros1_mcap_as_ndjson() {
+        let topic = "/example\u{202e}";
+        let value = "café\u{0085}";
+        let mut data = u32::try_from(value.len()).unwrap().to_le_bytes().to_vec();
+        data.extend_from_slice(value.as_bytes());
         let mut writer = McapWriter::new(Cursor::new(Vec::new())).expect("writer");
         writer
             .schema(&Schema {
                 id: 1,
                 name: "example/Message".into(),
                 encoding: "ros1msg".into(),
-                data: b"uint8 value\n".to_vec(),
+                data: b"string value\n".to_vec(),
             })
             .expect("schema");
         writer
             .channel(&Channel {
                 id: 1,
                 schema_id: 1,
-                topic: "/example".into(),
+                topic: topic.into(),
                 message_encoding: "ros1".into(),
                 metadata: BTreeMap::new(),
             })
@@ -1109,7 +1116,7 @@ mod tests {
                 sequence: 3,
                 log_time: 4_000_000_005,
                 publish_time: 6_000_000_007,
-                data: vec![9],
+                data,
             })
             .expect("message");
         let input = writer.finish_into().expect("finish").into_inner();
@@ -1117,9 +1124,15 @@ mod tests {
         let mut output = Vec::new();
         render_mcap_json(&input, &mut output).expect("render");
         assert_eq!(
-            output,
-            b"{\"topic\":\"/example\",\"sequence\":3,\"log_time\":4.000000005,\"publish_time\":6.000000007,\"data\":{\"value\":9}}\n"
+            std::str::from_utf8(&output).unwrap(),
+            concat!(
+                r#"{"topic":"/example\u202e","sequence":3,"log_time":4.000000005,"publish_time":6.000000007,"data":{"value":"café\u0085"}}"#,
+                "\n"
+            )
         );
+        let record: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(record["topic"], topic);
+        assert_eq!(record["data"]["value"], value);
     }
 
     #[test]
