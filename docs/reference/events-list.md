@@ -36,6 +36,17 @@ Options:
       --device-name <DEVICE_NAME>
           Device name
 
+      --recording-id <RECORDING_ID>
+          Events on this recording and overlapping device events
+
+      --session-id <SESSION_ID>
+          Events on this session, its recordings and overlapping device events
+
+      --resource-type <RESOURCE_TYPE>
+          Only events attached directly to this resource type
+
+          [possible values: device, recording, session]
+
       --end <END>
           Exclude events after this time (ISO 8601)
 
@@ -74,4 +85,6 @@ Options:
 
   -h, --help
           Print help
+
+Example: foxglove events list --session-id ses_1 --resource-type session
 ```

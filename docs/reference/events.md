@@ -10,9 +10,9 @@ List and manage events
 Usage: foxglove events [OPTIONS] <COMMAND>
 
 Commands:
-  add     Add an event
+  add     Add an event to a device, recording, or session
   delete  Delete an event
-  edit    Edit an event's time range, event type, metadata, or properties
+  edit    Move an event or edit its time range, event type, metadata, or properties
   get     Get an event
   list    List events
   help    Print this message or the help of the given subcommand(s)

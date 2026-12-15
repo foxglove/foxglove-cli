@@ -431,12 +431,76 @@ fn events_without_properties_render_an_empty_cell() {
     server.finish();
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "ID,Device ID,Device Name,Start,End,Event Type ID,Created At,Updated At,Metadata,Properties\n\
-         evt_one,dev_one,robot,2024-01-02T03:04:05Z,2024-01-02T03:04:06Z,,2024-01-02T03:04:07Z,2024-01-02T03:04:08Z,{},\n"
+        "ID,Device ID,Device Name,Start,End,Event Type ID,Created At,Updated At,Metadata,Properties,Recording ID,Recording Key,Recording Path,Session ID,Session Key\n\
+         evt_one,dev_one,robot,2024-01-02T03:04:05Z,2024-01-02T03:04:06Z,,2024-01-02T03:04:07Z,2024-01-02T03:04:08Z,{},,,,,,\n"
     );
 }
 
 const EVENT: &str = r#"{"id":"evt_one","device":{"id":"dev_one","name":"robot"},"start":"2024-01-02T03:04:05Z","end":"2024-01-02T03:04:06Z","eventTypeId":"evt_type","metadata":{},"properties":{"note":"slow"},"createdAt":"2024-01-02T03:04:07Z","updatedAt":"2024-01-02T03:04:08Z"}"#;
+
+#[test]
+#[ignore = "requires loopback sockets"]
+fn events_can_move_between_a_session_and_a_recording_without_a_device() {
+    const SESSION: &str = r#"{"id":"evt_one","sessionId":"ses_1","session":{"id":"ses_1","key":"run-42"},"start":"2026-01-01T00:00:00Z","end":"2026-01-01T00:00:00Z","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}"#;
+    const RECORDING: &str = r#"{"id":"evt_one","recordingId":"rec_1","recording":{"id":"rec_1","key":null,"path":"front.mcap"},"start":"2026-01-01T00:00:00Z","end":"2026-01-01T00:00:00Z","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}"#;
+    let workspace = Workspace::new();
+    let server = Server::new(vec![
+        Reply::json("POST", "/v1/events", SESSION),
+        Reply::json("GET", "/v1/events", &format!("[{SESSION}]")),
+        Reply::json("PATCH", "/v1/events/evt_one", RECORDING),
+        Reply::json("GET", "/v1/events/evt_one", RECORDING),
+    ]);
+    let invoke = |args: &[&str]| {
+        let output = run(&workspace, &server, args);
+        assert_success(&output);
+        output.stdout
+    };
+    invoke(&[
+        "events",
+        "add",
+        "--project-id",
+        "prj_1",
+        "--session-key",
+        "run-42",
+        "--start",
+        "2026-01-01",
+        "--end",
+        "2026-01-01",
+    ]);
+    let list = invoke(&[
+        "events",
+        "list",
+        "--session-id",
+        "ses_1",
+        "--resource-type",
+        "session",
+        "--format",
+        "json",
+    ]);
+    let json: serde_json::Value = serde_json::from_slice(&list).unwrap();
+    let event = &json["data"][0];
+    assert_eq!(event["sessionId"], "ses_1");
+    assert_eq!(event["session"]["key"], "run-42");
+    assert!(event.get("device").is_none());
+    invoke(&["events", "edit", "evt_one", "--recording-key", "front"]);
+    let csv = invoke(&["events", "get", "evt_one", "--format", "csv"]);
+    assert!(String::from_utf8_lossy(&csv).contains(",rec_1,,front.mcap,,"));
+    let requests = server.finish();
+    assert_eq!(json_body(&requests[0])["projectId"], "prj_1");
+    assert_eq!(json_body(&requests[0])["sessionKey"], "run-42");
+    assert_eq!(
+        query_pairs(&requests[1]),
+        expected_pairs(&[
+            ("limit", "50"),
+            ("sessionId", "ses_1"),
+            ("resourceType", "session")
+        ])
+    );
+    assert_eq!(
+        json_body(&requests[2]),
+        serde_json::json!({"recordingKey":"front"})
+    );
+}
 
 #[test]
 #[ignore = "requires loopback sockets"]
@@ -457,8 +521,8 @@ fn an_event_is_printed_and_a_missing_one_is_named() {
     assert_success(&output);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "ID,Device ID,Device Name,Start,End,Event Type ID,Created At,Updated At,Metadata,Properties\n\
-         evt_one,dev_one,robot,2024-01-02T03:04:05Z,2024-01-02T03:04:06Z,evt_type,2024-01-02T03:04:07Z,2024-01-02T03:04:08Z,{},\"{\"\"note\"\":\"\"slow\"\"}\"\n"
+        "ID,Device ID,Device Name,Start,End,Event Type ID,Created At,Updated At,Metadata,Properties,Recording ID,Recording Key,Recording Path,Session ID,Session Key\n\
+         evt_one,dev_one,robot,2024-01-02T03:04:05Z,2024-01-02T03:04:06Z,evt_type,2024-01-02T03:04:07Z,2024-01-02T03:04:08Z,{},\"{\"\"note\"\":\"\"slow\"\"}\",,,,,\n"
     );
     let output = run(&workspace, &server, &["events", "get", "evt_missing"]);
     server.finish();

@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::encode_path_segment;
-use crate::cli::{EventAddArgs, EventEditArgs, EventGetArgs, EventIdArgs, EventListArgs};
+use crate::cli::{
+    EventAddArgs, EventEditArgs, EventGetArgs, EventIdArgs, EventListArgs, EventTarget,
+};
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
 use crate::output::Format;
 use crate::records::{
@@ -16,13 +18,31 @@ use crate::records::{
 use crate::runtime::Runtime;
 use crate::Outcome;
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct ResourceSummary {
+    id: String,
+    key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[allow(clippy::struct_field_names)]
 struct Event {
     #[serde(rename = "createdAt")]
     created_at: String,
-    #[serde(default)]
-    device: DeviceSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<DeviceSummary>,
+    #[serde(rename = "deviceId", skip_serializing_if = "Option::is_none")]
+    device_id: Option<String>,
+    #[serde(rename = "recordingId", skip_serializing_if = "Option::is_none")]
+    recording_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recording: Option<ResourceSummary>,
+    #[serde(rename = "sessionId", skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<ResourceSummary>,
     end: String,
     #[serde(rename = "eventTypeId")]
     #[serde(default, deserialize_with = "null_to_default")]
@@ -50,14 +70,25 @@ impl Record for Event {
             "Updated At",
             "Metadata",
             "Properties",
+            "Recording ID",
+            "Recording Key",
+            "Recording Path",
+            "Session ID",
+            "Session Key",
         ]
     }
 
     fn fields(&self) -> Vec<String> {
         vec![
             self.id.clone(),
-            self.device.id.clone(),
-            self.device.name.clone(),
+            self.device_id
+                .clone()
+                .or_else(|| self.device.as_ref().map(|d| d.id.clone()))
+                .unwrap_or_default(),
+            self.device
+                .as_ref()
+                .map(|d| d.name.clone())
+                .unwrap_or_default(),
             self.start.clone(),
             self.end.clone(),
             self.event_type_id.clone(),
@@ -69,6 +100,26 @@ impl Record for Event {
             } else {
                 compact_json(&self.properties)
             },
+            self.recording_id
+                .clone()
+                .or_else(|| self.recording.as_ref().map(|r| r.id.clone()))
+                .unwrap_or_default(),
+            self.recording
+                .as_ref()
+                .and_then(|r| r.key.clone())
+                .unwrap_or_default(),
+            self.recording
+                .as_ref()
+                .and_then(|r| r.path.clone())
+                .unwrap_or_default(),
+            self.session_id
+                .clone()
+                .or_else(|| self.session.as_ref().map(|s| s.id.clone()))
+                .unwrap_or_default(),
+            self.session
+                .as_ref()
+                .and_then(|s| s.key.clone())
+                .unwrap_or_default(),
         ]
     }
 }
@@ -110,6 +161,12 @@ pub(crate) async fn list_events(
         ("createdAfter", created_after),
         ("deviceId", args.device_id.clone().unwrap_or_default()),
         ("deviceName", args.device_name.clone().unwrap_or_default()),
+        ("recordingId", args.recording_id.clone().unwrap_or_default()),
+        ("sessionId", args.session_id.clone().unwrap_or_default()),
+        (
+            "resourceType",
+            args.resource_type.clone().unwrap_or_default(),
+        ),
         ("end", end),
         ("eventId", args.event_id.clone().unwrap_or_default()),
         (
@@ -156,10 +213,8 @@ pub(crate) async fn list_events(
 struct CreateEventRequest {
     #[serde(skip_serializing_if = "String::is_empty")]
     project_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    device_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    device_name: Option<String>,
+    #[serde(flatten)]
+    target: EventTarget,
     end: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     event_type_id: String,
@@ -194,8 +249,7 @@ fn create_event_request(
 ) -> Result<CreateEventRequest, String> {
     Ok(CreateEventRequest {
         project_id,
-        device_id: args.device_id.clone(),
-        device_name: args.device_name.clone(),
+        target: args.target.clone(),
         end: parse_timestamp(&args.end, "end")?,
         event_type_id: args.event_type_id.clone().unwrap_or_default(),
         metadata: metadata(&args.metadata)?,
@@ -255,6 +309,8 @@ pub(crate) async fn delete_event(runtime: &Runtime, args: &EventIdArgs) -> Outco
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EventPatch {
+    #[serde(flatten)]
+    target: EventTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
     start: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -271,7 +327,8 @@ struct EventPatch {
 }
 
 fn event_patch(args: &EventEditArgs) -> Result<EventPatch, String> {
-    if args.start.is_none()
+    if args.target == EventTarget::default()
+        && args.start.is_none()
         && args.end.is_none()
         && args.event_type_id.is_none()
         && !args.remove_event_type
@@ -291,6 +348,7 @@ fn event_patch(args: &EventEditArgs) -> Result<EventPatch, String> {
         Some(metadata(&args.metadata)?)
     };
     Ok(EventPatch {
+        target: args.target.clone(),
         start: args
             .start
             .as_deref()
@@ -337,14 +395,17 @@ pub(crate) async fn edit_event(runtime: &Runtime, args: &EventEditArgs) -> Outco
 #[cfg(test)]
 mod tests {
     use super::{create_event_request, event_patch, Event};
-    use crate::cli::{EventAddArgs, EventEditArgs};
+    use crate::cli::{EventAddArgs, EventEditArgs, EventTarget};
 
     #[test]
     fn a_new_event_names_its_device_by_id_or_name() {
         let args = |device_id: Option<&str>, device_name: Option<&str>| EventAddArgs {
             project_id: None,
-            device_id: device_id.map(str::to_owned),
-            device_name: device_name.map(str::to_owned),
+            target: EventTarget {
+                device_id: device_id.map(str::to_owned),
+                device_name: device_name.map(str::to_owned),
+                ..Default::default()
+            },
             end: "2024-01-02T03:04:06Z".to_owned(),
             event_type_id: None,
             metadata: Vec::new(),
@@ -368,8 +429,10 @@ mod tests {
     fn event_times_are_normalized_with_nanosecond_precision() {
         let add = |start: &str, end: &str| EventAddArgs {
             project_id: None,
-            device_id: Some("dev_1".to_owned()),
-            device_name: None,
+            target: EventTarget {
+                device_id: Some("dev_1".to_owned()),
+                ..Default::default()
+            },
             end: end.to_owned(),
             event_type_id: None,
             metadata: Vec::new(),
@@ -392,6 +455,7 @@ mod tests {
 
         let edit = |start: Option<&str>, end: Option<&str>| EventEditArgs {
             event_id: "evt_1".to_owned(),
+            target: EventTarget::default(),
             start: start.map(str::to_owned),
             end: end.map(str::to_owned),
             event_type_id: None,
