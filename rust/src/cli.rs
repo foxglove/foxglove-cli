@@ -1834,7 +1834,7 @@ pub(crate) struct EpisodeAddArgs {
     pub(crate) end: Option<String>,
     #[arg(
         long,
-        help = "Event whose time range and device's completed recordings form the episode (cannot be combined with --start or --end)",
+        help = "Use the event's time range and its recording or the overlapping recordings from its session or device. At least one completed, accessible recording must overlap the event. Cannot be combined with --start or --end.",
         allow_hyphen_values = true,
         value_parser = parse_id,
         conflicts_with_all = ["start", "end"]
@@ -2117,7 +2117,7 @@ pub(crate) struct EventTypeEditArgs {
 enum EventsCommand {
     #[command(
         about = "Add an event to a device, recording, or session",
-        after_help = "Example: foxglove events add --project-id prj_1 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z"
+        after_help = "Example: foxglove events add --project-id prj_123 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z"
     )]
     Add(EventAddArgs),
     #[command(about = "Delete an event")]
@@ -2131,7 +2131,7 @@ enum EventsCommand {
     Get(EventGetArgs),
     #[command(
         about = "List events",
-        after_help = "Example: foxglove events list --session-id ses_1 --resource-type session"
+        after_help = "Example: foxglove events list --session-id rs_123 --resource-type session"
     )]
     List(Box<EventListArgs>),
 }
@@ -2241,9 +2241,9 @@ pub(crate) struct EventListArgs {
     pub(crate) device_name: Option<String>,
     #[arg(long, help = "Events on this recording and overlapping device events", value_parser = parse_id, conflicts_with_all = ["session_id", "device_id", "device_name"])]
     pub(crate) recording_id: Option<String>,
-    #[arg(long, help = "Events on this session, its recordings and overlapping device events", value_parser = parse_id, conflicts_with_all = ["device_id", "device_name"])]
+    #[arg(long, help = "Events on this session and its recordings, plus device events that overlap those recordings", value_parser = parse_id, conflicts_with_all = ["device_id", "device_name"])]
     pub(crate) session_id: Option<String>,
-    #[arg(long, help = "Only events attached directly to this resource type", value_parser = ["device", "recording", "session"])]
+    #[arg(long, help = "Only events attached to a resource of this type", value_parser = ["device", "recording", "session"])]
     pub(crate) resource_type: Option<String>,
     #[arg(
         long,

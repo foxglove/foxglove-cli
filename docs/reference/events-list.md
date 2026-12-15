@@ -40,10 +40,10 @@ Options:
           Events on this recording and overlapping device events
 
       --session-id <SESSION_ID>
-          Events on this session, its recordings and overlapping device events
+          Events on this session and its recordings, plus device events that overlap those recordings
 
       --resource-type <RESOURCE_TYPE>
-          Only events attached directly to this resource type
+          Only events attached to a resource of this type
 
           [possible values: device, recording, session]
 
@@ -86,5 +86,5 @@ Options:
   -h, --help
           Print help
 
-Example: foxglove events list --session-id ses_1 --resource-type session
+Example: foxglove events list --session-id rs_123 --resource-type session
 ```

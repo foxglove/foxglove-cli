@@ -396,14 +396,25 @@ $ foxglove events add --device-name RobotA \
     --start 2023-04-19T13:26:37Z --end 2023-04-19T13:27:00Z --property speed:3.5
 ```
 
-List all events:
+To annotate a simulation run, choose one session (`--session-id` or
+`--session-key`) or one recording (`--recording-id` or `--recording-key`).
+Use `--project-id` when a key occurs in more than one project.
 
 ```
-$ foxglove events list
-|          ID          |      DEVICE ID       |            START            |             END             |        CREATED AT        |        UPDATED AT        |           METADATA           |
-|----------------------|----------------------|-----------------------------|-----------------------------|--------------------------|--------------------------|------------------------------|
-| evt_N6doUtPYh8i7iZxf | dev_jCuXYeFwCkZowpHs | 2023-04-19T13:22:44.194041Z | 2023-04-19T13:22:44.194041Z | 2023-04-19T13:22:44.263Z | 2023-04-19T13:22:44.263Z | {}                           |
-| evt_idMGJImlICYP4dcy | dev_mHH1Cp4gPybCPR8y | 2023-04-19T13:26:37.030302Z | 2023-04-19T13:26:37.030302Z | 2023-04-19T13:26:37.080Z | 2023-04-19T13:26:37.080Z | {"requires-labeling":"true"} |
+$ foxglove events add --project-id prj_123 --session-key run-42 \
+    --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z
+$ foxglove events add --recording-id rec_123 \
+    --start 2026-01-01T00:00:02Z --end 2026-01-01T00:00:03Z
+```
+
+Run `foxglove events list` to list all events. A session filter also includes
+events on its recordings and overlapping device events. A recording filter
+also includes overlapping device events. Add `--resource-type` to show only
+events attached directly to the specified session or recording.
+
+```
+$ foxglove events list --session-id rs_123 --resource-type session
+$ foxglove events list --recording-id rec_123 --resource-type recording
 ```
 
 Narrow the list to one event with `--event-id`, or to events created or updated
@@ -485,9 +496,16 @@ $ foxglove episodes add --recording-id rec_lwjzOMxryMmP3yXg \
 Episode created: ep_BCUw2zxpBnToJbOS
 ```
 
-Or create one from an event. The episode snapshots the event's current time range
-and the completed recordings from its device that overlap it; later edits to the
-event or new imports do not change it:
+Use `--event-id` to create an episode from an event's time range. The event
+determines which recordings Foxglove checks.
+
+- For a recording event, Foxglove checks only that recording.
+- For a session event, it checks the recordings in that session.
+- For a device event, it checks the recordings on that device.
+
+Foxglove includes a recording if it overlaps the event, has finished importing,
+and is available to you. If no recordings match, the command fails. Later edits
+to the event and new imports leave the episode unchanged.
 
 ```
 $ foxglove episodes add --event-id evt_Tn4kWq8sLx2BvR6p

@@ -20,7 +20,7 @@ Options:
           Config file
 
       --event-id <EVENT_ID>
-          Event whose time range and device's completed recordings form the episode (cannot be combined with --start or --end)
+          Use the event's time range and its recording or the overlapping recordings from its session or device. At least one completed, accessible recording must overlap the event. Cannot be combined with --start or --end.
 
       --debug[=<DEBUG>]
           Print debug diagnostics, including HTTP requests, to stderr

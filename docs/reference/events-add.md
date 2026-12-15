@@ -60,5 +60,5 @@ Options:
   -h, --help
           Print help
 
-Example: foxglove events add --project-id prj_1 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z
+Example: foxglove events add --project-id prj_123 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z
 ```
