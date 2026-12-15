@@ -28,19 +28,19 @@ Options:
           [default: false]
 
       --device-name <DEVICE_NAME>
-          Device name, scoped to the project
+          Device name in the event's project
 
       --recording-id <RECORDING_ID>
           Recording ID
 
       --recording-key <RECORDING_KEY>
-          Recording key, scoped to the project
+          Recording key in the event's project
 
       --session-id <SESSION_ID>
           Session ID
 
       --session-key <SESSION_KEY>
-          Session key, scoped to the project
+          Session key in the event's project
 
       --end <END>
           End of event (inclusive, ISO 8601) (required)

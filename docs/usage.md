@@ -398,7 +398,7 @@ $ foxglove events add --device-name RobotA \
 
 To annotate a simulation run, choose one session (`--session-id` or
 `--session-key`) or one recording (`--recording-id` or `--recording-key`).
-Use `--project-id` when a key occurs in more than one project.
+With `events add`, use `--project-id` when a key occurs in more than one project.
 
 ```
 $ foxglove events add --project-id prj_123 --session-key run-42 \
@@ -422,6 +422,14 @@ since a given time with `--created-after` and `--updated-after`:
 
 ```
 $ foxglove events list --updated-after 2023-04-19T13:25:00Z
+```
+
+To move an event, use `events edit` with a new device, recording, or session.
+Foxglove looks up names and keys only in the event's current project, even
+when another project uses the same name or key.
+
+```
+$ foxglove events edit evt_idMGJImlICYP4dcy --session-key run-42
 ```
 
 Show one event, change it, or delete it. `--metadata` replaces all of the

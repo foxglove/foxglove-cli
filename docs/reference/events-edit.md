@@ -24,7 +24,7 @@ Options:
           Config file
 
       --device-name <DEVICE_NAME>
-          Device name, scoped to the project
+          Device name in the event's project
 
       --debug[=<DEBUG>]
           Print debug diagnostics, including HTTP requests, to stderr
@@ -35,13 +35,13 @@ Options:
           Recording ID
 
       --recording-key <RECORDING_KEY>
-          Recording key, scoped to the project
+          Recording key in the event's project
 
       --session-id <SESSION_ID>
           Session ID
 
       --session-key <SESSION_KEY>
-          Session key, scoped to the project
+          Session key in the event's project
 
       --start <START>
           New start of the event (inclusive, ISO 8601)

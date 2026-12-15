@@ -2157,19 +2157,19 @@ pub(crate) struct EventTarget {
     #[arg(long, help = "Device ID", allow_hyphen_values = true, value_parser = parse_id)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) device_id: Option<String>,
-    #[arg(long, help = "Device name, scoped to the project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[arg(long, help = "Device name in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) device_name: Option<String>,
     #[arg(long, help = "Recording ID", allow_hyphen_values = true, value_parser = parse_id)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) recording_id: Option<String>,
-    #[arg(long, help = "Recording key, scoped to the project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[arg(long, help = "Recording key in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) recording_key: Option<String>,
     #[arg(long, help = "Session ID", allow_hyphen_values = true, value_parser = parse_id)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) session_id: Option<String>,
-    #[arg(long, help = "Session key, scoped to the project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[arg(long, help = "Session key in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) session_key: Option<String>,
 }
