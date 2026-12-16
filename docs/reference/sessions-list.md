@@ -33,6 +33,12 @@ Options:
       --offset <OFFSET>
           Number of items to skip before returning the results
 
+      --created-after <CREATED_AFTER>
+          Only include sessions created at or after this time (ISO 8601)
+
+      --created-before <CREATED_BEFORE>
+          Only include sessions created at or before this time (ISO 8601)
+
       --device-id <DEVICE_ID>
           Filter by device ID
 
@@ -41,6 +47,9 @@ Options:
 
       --end <END>
           End of a time range the session's recordings must overlap (ISO 8601); give with --start
+
+      --has-recordings[=<HAS_RECORDINGS>]
+          Only include sessions with recordings. Use --has-recordings=false for empty sessions
 
       --key-matches <KEY_MATCHES>
           Filter by a case-insensitive partial match on the session key

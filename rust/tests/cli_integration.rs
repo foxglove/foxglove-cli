@@ -1791,6 +1791,10 @@ fn session_list_sends_filters_and_renders_recording_ranges() {
         &[
             "sessions",
             "list",
+            "--created-after",
+            "2024-01-01",
+            "--created-before",
+            "2024-01-04T00:00:00.123Z",
             "--key-matches",
             "drive",
             "--query",
@@ -1811,6 +1815,8 @@ fn session_list_sends_filters_and_renders_recording_ranges() {
     assert_eq!(
         query_pairs(&server.finish()[0]),
         expected_pairs(&[
+            ("createdAfter", "2024-01-01T00:00:00Z"),
+            ("createdBefore", "2024-01-04T00:00:00.123Z"),
             ("end", "2024-01-03T00:00:00Z"),
             ("keyMatches", "drive"),
             ("limit", "50"),
@@ -1835,12 +1841,23 @@ fn session_list_sends_filters_and_renders_recording_ranges() {
     let output = run(
         &workspace,
         &server,
-        &["sessions", "list", "--without-device", "--format", "csv"],
+        &[
+            "sessions",
+            "list",
+            "--without-device",
+            "--has-recordings=false",
+            "--format",
+            "csv",
+        ],
     );
     assert_success(&output);
     assert_eq!(
         query_pairs(&server.finish()[0]),
-        expected_pairs(&[("deviceId", ""), ("limit", "50")])
+        expected_pairs(&[
+            ("deviceId", ""),
+            ("hasRecordings", "false"),
+            ("limit", "50")
+        ])
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

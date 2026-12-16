@@ -15,8 +15,8 @@ use crate::custom_properties::{check_property_edits, properties, remove_properti
 use crate::episodes::parse_time_range;
 use crate::output::{escape_terminal_text, render_json, Format};
 use crate::records::{
-    fetch_list, format_output, is_zero, null_to_default, DeviceSummary, ProjectFallback, Record,
-    DEFAULT_LIST_LIMIT,
+    fetch_list, format_output, is_zero, null_to_default, parse_timestamp, DeviceSummary,
+    ProjectFallback, Record, DEFAULT_LIST_LIMIT,
 };
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -141,6 +141,12 @@ impl Record for Session {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionListQuery {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    created_after: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    created_before: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_recordings: Option<bool>,
     // The API reads an empty device ID as sessions without a device.
     #[serde(skip_serializing_if = "Option::is_none")]
     device_id: Option<String>,
@@ -172,16 +178,21 @@ struct ProjectQuery {
     project_id: String,
 }
 
-pub(crate) async fn list_sessions(
-    runtime: &Runtime,
+fn session_list_query(
     args: &SessionListArgs,
-    format: Format,
-) -> Outcome {
-    let (start, end) = match parse_time_range(args.start.as_deref(), args.end.as_deref()) {
-        Ok(range) => range,
-        Err(error) => return Outcome::failure(format!("{error}\n")),
-    };
-    let query = SessionListQuery {
+    project_id: &str,
+) -> Result<SessionListQuery, String> {
+    let (start, end) = parse_time_range(args.start.as_deref(), args.end.as_deref())?;
+    Ok(SessionListQuery {
+        created_after: parse_timestamp(
+            args.created_after.as_deref().unwrap_or_default(),
+            "created-after",
+        )?,
+        created_before: parse_timestamp(
+            args.created_before.as_deref().unwrap_or_default(),
+            "created-before",
+        )?,
+        has_recordings: args.has_recordings,
         device_id: if args.without_device {
             Some(String::new())
         } else {
@@ -192,11 +203,22 @@ pub(crate) async fn list_sessions(
         key_matches: args.key_matches.clone().unwrap_or_default(),
         limit: args.limit.unwrap_or(DEFAULT_LIST_LIMIT),
         offset: args.offset.unwrap_or_default(),
-        project_id: args.project_id.clone().or_project(&runtime.project_id),
+        project_id: args.project_id.clone().or_project(project_id),
         query: args.query.clone(),
         sort_by: args.sort_by.clone().unwrap_or_default(),
         sort_order: args.sort_order.clone().unwrap_or_default(),
         start,
+    })
+}
+
+pub(crate) async fn list_sessions(
+    runtime: &Runtime,
+    args: &SessionListArgs,
+    format: Format,
+) -> Outcome {
+    let query = match session_list_query(args, &runtime.project_id) {
+        Ok(query) => query,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
     };
     fetch_list::<Session, _>(
         runtime,
