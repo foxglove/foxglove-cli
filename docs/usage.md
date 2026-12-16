@@ -303,6 +303,43 @@ $ foxglove sessions add --project-id prj_123 --key sim-1
 $ foxglove sessions list --without-device
 ```
 
+Declare expected recordings in a JSON file, such as `manifest.json`. Each entry
+matches by exact filename or recording key.
+
+```json
+{"items":[{"filename":"drive.mcap"},{"recordingKey":"front-camera"}]}
+```
+
+Supply the file when creating a session, or add a manifest to an existing
+session that has none. Use `manifest get` to read each entry's status and the
+current revision.
+
+```sh
+foxglove sessions add --device-id dev_123 --key drive-41 --manifest manifest.json
+foxglove sessions manifest set drive-42 manifest.json --if-missing
+foxglove sessions manifest get drive-41
+```
+
+To replace a manifest, save the output of `manifest get` and edit its expected
+recordings. The saved revision guards against concurrent changes. The CLI ignores
+the read-only `status` and `recordingId` fields.
+
+```sh
+foxglove sessions manifest get drive-41 > saved.json
+# Edit the items in saved.json.
+foxglove sessions manifest set drive-41 saved.json
+```
+
+To replace a manifest from a file that contains only selectors, pass the current
+revision with `--previous-revision`. When the file contains a revision, use
+that revision alone. Deleting a manifest requires the current revision and keeps
+the session's recordings.
+
+```sh
+foxglove sessions manifest set drive-41 manifest.json --previous-revision "$revision"
+foxglove sessions manifest delete drive-41 --previous-revision "$saved_revision"
+```
+
 Request transfer of an existing edge recording to its configured Primary Site:
 
 ```sh
