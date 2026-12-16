@@ -1834,7 +1834,7 @@ pub(crate) struct EpisodeAddArgs {
     pub(crate) end: Option<String>,
     #[arg(
         long,
-        help = "Event whose time range and device's completed recordings form the episode (cannot be combined with --start or --end)",
+        help = "Use the event's time range and its recording or the overlapping recordings from its session or device. At least one completed, accessible recording must overlap the event. Cannot be combined with --start or --end.",
         allow_hyphen_values = true,
         value_parser = parse_id,
         conflicts_with_all = ["start", "end"]
@@ -2115,15 +2115,24 @@ pub(crate) struct EventTypeEditArgs {
 
 #[derive(Debug, Subcommand)]
 enum EventsCommand {
-    #[command(about = "Add an event")]
+    #[command(
+        about = "Add an event to a device, recording, or session",
+        after_help = "Example: foxglove events add --project-id prj_123 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z"
+    )]
     Add(EventAddArgs),
     #[command(about = "Delete an event")]
     Delete(EventIdArgs),
-    #[command(about = "Edit an event's time range, event type, metadata, or properties")]
+    #[command(
+        about = "Move an event or edit its time range, event type, metadata, or properties",
+        after_help = "Example: foxglove events edit evt_1 --recording-id rec_1"
+    )]
     Edit(EventEditArgs),
     #[command(about = "Get an event")]
     Get(EventGetArgs),
-    #[command(about = "List events")]
+    #[command(
+        about = "List events",
+        after_help = "Example: foxglove events list --session-id rs_123 --resource-type session"
+    )]
     List(Box<EventListArgs>),
 }
 
@@ -2141,8 +2150,34 @@ pub(crate) struct EventGetArgs {
     pub(crate) event_id: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Args, serde::Serialize)]
+#[group(multiple = false)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EventTarget {
+    #[arg(long, help = "Device ID", allow_hyphen_values = true, value_parser = parse_id)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) device_id: Option<String>,
+    #[arg(long, help = "Device name in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) device_name: Option<String>,
+    #[arg(long, help = "Recording ID", allow_hyphen_values = true, value_parser = parse_id)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) recording_id: Option<String>,
+    #[arg(long, help = "Recording key in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) recording_key: Option<String>,
+    #[arg(long, help = "Session ID", allow_hyphen_values = true, value_parser = parse_id)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) session_id: Option<String>,
+    #[arg(long, help = "Session key in the event's project", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) session_key: Option<String>,
+}
+
 #[derive(Debug, Args)]
 pub(crate) struct EventEditArgs {
+    #[command(flatten)]
+    pub(crate) target: EventTarget,
     #[arg(value_name = "EVENT_ID", value_parser = parse_id)]
     pub(crate) event_id: String,
     #[arg(long, help = "New start of the event (inclusive, ISO 8601)", allow_hyphen_values = true, value_parser = parse_non_blank)]
@@ -2164,14 +2199,12 @@ pub(crate) struct EventEditArgs {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("device").args(["device_id", "device_name"]).required(true)))]
+#[command(group(ArgGroup::new("resource").args(["device_id", "device_name", "recording_id", "recording_key", "session_id", "session_key"]).required(true)))]
 pub(crate) struct EventAddArgs {
     #[arg(long, help = PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]
     pub(crate) project_id: Option<String>,
-    #[arg(long, help = "Device ID (required unless --device-name is given)", allow_hyphen_values = true, value_parser = parse_id)]
-    pub(crate) device_id: Option<String>,
-    #[arg(long, help = "Device name, looked up in the project (required unless --device-id is given)", allow_hyphen_values = true, value_parser = parse_non_blank)]
-    pub(crate) device_name: Option<String>,
+    #[command(flatten)]
+    pub(crate) target: EventTarget,
     #[arg(
         long,
         help = "End of event (inclusive, ISO 8601) (required)",
@@ -2206,6 +2239,12 @@ pub(crate) struct EventListArgs {
     pub(crate) device_id: Option<String>,
     #[arg(long, help = "Device name", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) device_name: Option<String>,
+    #[arg(long, help = "Events on this recording and overlapping device events", value_parser = parse_id, conflicts_with_all = ["session_id", "device_id", "device_name"])]
+    pub(crate) recording_id: Option<String>,
+    #[arg(long, help = "Events on this session and its recordings, plus device events that overlap those recordings", value_parser = parse_id, conflicts_with_all = ["device_id", "device_name"])]
+    pub(crate) session_id: Option<String>,
+    #[arg(long, help = "Only events attached to a resource of this type", value_parser = ["device", "recording", "session"])]
+    pub(crate) resource_type: Option<String>,
     #[arg(
         long,
         help = "Exclude events after this time (ISO 8601)",
@@ -4349,7 +4388,7 @@ mod tests {
         ),
     ];
     #[test]
-    fn events_require_exactly_one_device_selector() {
+    fn events_require_exactly_one_resource_selector() {
         let event = [
             "foxglove",
             "events",
@@ -4363,6 +4402,11 @@ mod tests {
             (&[][..], Some(ErrorKind::MissingRequiredArgument)),
             (&["--device-id", "dev_1"][..], None),
             (&["--device-name", "robot"][..], None),
+            (&["--session-key", "run"][..], None),
+            (
+                &["--session-id", "ses_1", "--recording-key", "run"][..],
+                Some(ErrorKind::ArgumentConflict),
+            ),
             (
                 &["--device-id", "dev_1", "--device-name", "robot"][..],
                 Some(ErrorKind::ArgumentConflict),
