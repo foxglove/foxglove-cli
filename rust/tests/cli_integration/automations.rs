@@ -340,6 +340,48 @@ fn runs_are_started_and_listed_with_their_filters() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
+fn run_list_and_detail_keep_not_applicable_result() {
+    let workspace = Workspace::new();
+    let mut skipped: serde_json::Value = serde_json::from_str(RUN).unwrap();
+    skipped["automationName"] = serde_json::json!("Triage");
+    skipped["status"] = serde_json::json!("succeeded");
+    skipped["completedAt"] = serde_json::json!("2026-01-02T03:05:05Z");
+    skipped["execution"] = serde_json::json!("finished");
+    skipped["result"] = serde_json::json!("not_applicable");
+    skipped["resultSummary"] = serde_json::json!("The source did not match the run filter.");
+    let list = serde_json::json!({ "runs": [skipped.clone()] }).to_string();
+    let detail = skipped.to_string();
+    let server = Server::new(vec![
+        Reply::json("GET", "/v1/automations/runs", &list),
+        Reply::json("GET", "/v1/automations/runs/run_1", &detail),
+        Reply::json("GET", "/v1/automations/runs", &list),
+        Reply::json("GET", "/v1/automations/runs/run_1", &detail),
+    ]);
+    let list_args = ["automations", "runs", "list", "--project-id", "prj_1"];
+    let detail_args = ["automations", "runs", "get", "run_1"];
+    for args in [list_args.as_slice(), detail_args.as_slice()] {
+        let output = run(&workspace, &server, args);
+        assert_success(&output);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("not_applicable"));
+    }
+    for (args, is_list) in [
+        (list_args.as_slice(), true),
+        (detail_args.as_slice(), false),
+    ] {
+        let args = [args, &["--format", "json"]].concat();
+        let output = run(&workspace, &server, &args);
+        assert_success(&output);
+        let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let record = if is_list { &parsed["data"][0] } else { &parsed };
+        assert_eq!(record["status"], "succeeded");
+        assert_eq!(record["result"], "not_applicable");
+        assert_eq!(record["resultSummary"], skipped["resultSummary"]);
+    }
+    server.finish();
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
 fn runs_are_deleted_by_id() {
     let workspace = Workspace::new();
     let server = Server::new(vec![
