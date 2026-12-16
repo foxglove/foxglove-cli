@@ -288,6 +288,14 @@ List sessions whose recordings overlap a time range, with each session's recordi
 $ foxglove sessions list --key-matches drive --start 2026-04-19 --end 2026-04-20 --sort-by updatedAt
 ```
 
+Find sessions created within an inclusive time range, regardless of the timestamps in their recordings.
+Use either creation time bound on its own or both together. Use `--has-recordings` for sessions
+with recordings or `--has-recordings=false` for empty sessions.
+
+```
+$ foxglove sessions list --created-after 2026-04-19T00:00:00Z --created-before 2026-04-19T06:00:00Z --has-recordings
+```
+
 Create a session for a device, or from recordings that all belong to one device or all have
 none, and change its key or custom properties later:
 

@@ -3009,6 +3009,18 @@ pub(crate) struct SessionListArgs {
         allow_hyphen_values = true
     )]
     pub(crate) offset: Option<i64>,
+    #[arg(
+        long,
+        help = "Only include sessions created at or after this time (ISO 8601)",
+        allow_hyphen_values = true
+    )]
+    pub(crate) created_after: Option<String>,
+    #[arg(
+        long,
+        help = "Only include sessions created at or before this time (ISO 8601)",
+        allow_hyphen_values = true
+    )]
+    pub(crate) created_before: Option<String>,
     #[arg(long, help = "Filter by device ID", allow_hyphen_values = true, value_parser = parse_id)]
     pub(crate) device_id: Option<String>,
     #[arg(long, help = "Filter by device name", allow_hyphen_values = true, value_parser = parse_non_blank)]
@@ -3019,6 +3031,15 @@ pub(crate) struct SessionListArgs {
         allow_hyphen_values = true
     )]
     pub(crate) end: Option<String>,
+    #[arg(
+        long, help = "Only include sessions with recordings. Use --has-recordings=false for empty sessions",
+        action = clap::ArgAction::Set,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = parse_bool
+    )]
+    pub(crate) has_recordings: Option<bool>,
     #[arg(
         long,
         help = "Filter by a case-insensitive partial match on the session key",
