@@ -1,6 +1,8 @@
 //! Event commands.
 
 use std::collections::BTreeMap;
+use std::io::BufRead;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,7 +12,7 @@ use crate::cli::{
     EventAddArgs, EventEditArgs, EventGetArgs, EventIdArgs, EventListArgs, EventTarget,
 };
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
-use crate::output::Format;
+use crate::output::{render_json, Format};
 use crate::records::{
     compact_json, fetch_list, format_record, null_to_default, parse_timestamp, DeviceSummary,
     ProjectFallback, Record, DEFAULT_LIST_LIMIT,
@@ -282,6 +284,76 @@ fn event_endpoint(id: &str) -> String {
     format!("/v1/events/{}", encode_path_segment(id))
 }
 
+#[derive(Deserialize, Serialize)]
+struct EventBatchResult {
+    deleted: Vec<Value>,
+    updated: Vec<Value>,
+    created: Vec<Value>,
+}
+
+fn parse_batch(raw: &[u8]) -> Result<Value, String> {
+    let batch: Value = serde_json::from_slice(raw)
+        .map_err(|error| format!("Invalid event batch JSON: {error}"))?;
+    if batch["projectId"]
+        .as_str()
+        .is_none_or(|id| id.trim().is_empty())
+    {
+        return Err("An event batch requires a nonempty projectId".to_owned());
+    }
+    let mut count = 0;
+    for group in ["create", "update", "delete"] {
+        if let Some(items) = batch.get(group) {
+            count += items
+                .as_array()
+                .ok_or_else(|| format!("{group} must be an array"))?
+                .len();
+        }
+    }
+    if !(1..=50).contains(&count) {
+        return Err("An event batch must contain 1 to 50 operations".to_owned());
+    }
+    Ok(batch)
+}
+
+pub(crate) async fn batch_events(
+    runtime: &Runtime,
+    file: &Path,
+    stdin: &mut dyn BufRead,
+) -> Outcome {
+    let raw = if file == Path::new("-") {
+        let mut bytes = Vec::new();
+        if let Err(error) = stdin.read_to_end(&mut bytes) {
+            return Outcome::failure(format!("Failed to read standard input: {error}\n"));
+        }
+        bytes
+    } else {
+        match tokio::fs::read(file).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return Outcome::failure(format!("Failed to read {}: {error}\n", file.display()))
+            }
+        }
+    };
+    let batch = match parse_batch(&raw) {
+        Ok(batch) => batch,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
+    match runtime
+        .client
+        .post::<_, EventBatchResult>("/v1/events/batch", &batch)
+        .await
+    {
+        Ok(result) => {
+            let mut stdout = Vec::new();
+            match render_json(&mut stdout, &result) {
+                Ok(()) => Outcome::success(stdout),
+                Err(error) => Outcome::failure(format!("Failed to render event batch: {error}\n")),
+            }
+        }
+        Err(error) => Outcome::failure(format!("Failed to apply event batch: {error}\n")),
+    }
+}
+
 pub(crate) async fn get_event(runtime: &Runtime, args: &EventGetArgs, format: Format) -> Outcome {
     match runtime
         .client
@@ -394,8 +466,27 @@ pub(crate) async fn edit_event(runtime: &Runtime, args: &EventEditArgs) -> Outco
 
 #[cfg(test)]
 mod tests {
-    use super::{create_event_request, event_patch, Event};
+    use super::{create_event_request, event_patch, parse_batch, Event};
     use crate::cli::{EventAddArgs, EventEditArgs, EventTarget};
+
+    #[test]
+    fn event_batch_checks_the_project_and_combined_limit() {
+        for invalid in [
+            "{",
+            r#"{"delete":[{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","create":[]}"#,
+            r#"{"projectId":"prj_1","update":{}}"#,
+        ] {
+            assert!(parse_batch(invalid.as_bytes()).is_err());
+        }
+        let deletes: Vec<_> = (0..50)
+            .map(|i| serde_json::json!({"id":format!("evt_{i}")}))
+            .collect();
+        let mut batch = serde_json::json!({"projectId":"prj_1","delete":deletes});
+        assert!(parse_batch(batch.to_string().as_bytes()).is_ok());
+        batch["update"] = serde_json::json!([{"id":"evt_other", "deviceId":"dev_1"}]);
+        assert!(parse_batch(batch.to_string().as_bytes()).is_err());
+    }
 
     #[test]
     fn a_new_event_names_its_device_by_id_or_name() {

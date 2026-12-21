@@ -436,6 +436,68 @@ fn events_without_properties_render_an_empty_cell() {
     );
 }
 
+#[test]
+#[ignore = "requires loopback sockets"]
+fn event_batch_sends_one_request_and_preserves_the_result() {
+    let workspace = Workspace::new();
+    let request = serde_json::json!({
+        "projectId": "prj_1",
+        "create": [{"deviceName": "robot", "start": "2024-01-02T03:04:05Z", "end": "2024-01-02T03:04:06Z"}],
+        "update": [{"id": "evt_two", "sessionKey": "run-42", "properties": {"note": null}}],
+        "delete": [{"id": "evt_z"}, {"id": "evt_missing"}, {"id": "evt_a"}]
+    });
+    let response = serde_json::json!({
+        "deleted": [{"id": "evt_z"}, {"id": "evt_a"}],
+        "updated": [{"id": "evt_two", "sessionId": "ses_1", "session": {"id": "ses_1", "key": "run-42"}}],
+        "created": [serde_json::from_str::<serde_json::Value>(EVENT).unwrap()]
+    });
+    let server = Server::new(vec![
+        Reply::json("POST", "/v1/events/batch", &response.to_string()),
+        Reply {
+            status: 403,
+            ..Reply::json("POST", "/v1/events/batch", r#"{"error":"Forbidden"}"#)
+        },
+    ]);
+    fs::write(workspace.0.join("changes.json"), request.to_string()).unwrap();
+    let args = ["events", "batch", "changes.json"];
+    let output = run(&workspace, &server, &args);
+    assert_success(&output);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        response
+    );
+    let denied = run(&workspace, &server, &args);
+    assert!(!denied.status.success());
+    assert!(denied.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("Forbidden"));
+    let requests = server.finish();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(json_body(&requests[0]), request);
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
+fn event_batch_reads_only_the_requested_group_from_stdin() {
+    let workspace = Workspace::new();
+    let server = Server::new(vec![Reply::json(
+        "POST",
+        "/v1/events/batch",
+        r#"{"deleted":[{"id":"evt_1"}],"updated":[],"created":[]}"#,
+    )]);
+    let request = serde_json::json!({"projectId": "prj_1", "delete": [{"id": "evt_1"}]});
+    let path = workspace.0.join("delete.json");
+    fs::write(&path, request.to_string()).unwrap();
+    let output = Process::spawn(
+        workspace
+            .command(&server.url)
+            .args(["events", "batch", "-"])
+            .stdin(fs::File::open(path).unwrap()),
+    )
+    .finish();
+    assert_success(&output);
+    assert_eq!(json_body(&server.finish()[0]), request);
+}
+
 const EVENT: &str = r#"{"id":"evt_one","device":{"id":"dev_one","name":"robot"},"start":"2024-01-02T03:04:05Z","end":"2024-01-02T03:04:06Z","eventTypeId":"evt_type","metadata":{},"properties":{"note":"slow"},"createdAt":"2024-01-02T03:04:07Z","updatedAt":"2024-01-02T03:04:08Z"}"#;
 
 #[test]
