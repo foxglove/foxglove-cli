@@ -507,6 +507,8 @@ $ foxglove events batch changes.json
 ```
 
 To read the request from standard input, use `foxglove events batch -`.
+The table lists deleted, updated, and created events in that order.
+Use `--format csv` for the same rows or `--format json` for the full API response.
 
 Event types define the custom properties an event carries. Create one with its
 custom properties in display order, marking those every event must set with

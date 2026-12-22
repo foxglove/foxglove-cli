@@ -7,7 +7,7 @@
 ```text
 Create, update, or delete up to 50 events in one project. The JSON file must contain at least one change in the create, update, or delete arrays. If you omit projectId, the CLI uses your default project. To move an event, include its id and the new device, recording, or session in the update.
 
-If any change fails, the API rolls back the batch. On success, the CLI prints the API response as JSON.
+If any change fails, the API rolls back the batch. Use --format json to print the full API response.
 
 Usage: foxglove events batch [OPTIONS] <FILE>
 
@@ -18,6 +18,12 @@ Arguments:
 Options:
       --client-id <CLIENT_ID>
           Foxglove client ID
+
+      --format <FORMAT>
+          Render output in table, JSON, or CSV format
+
+          [default: table]
+          [possible values: table, json, csv]
 
       --config <CONFIG>
           Config file

@@ -438,20 +438,27 @@ fn events_without_properties_render_an_empty_cell() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
-fn event_batch_sends_one_request_and_preserves_the_result() {
+fn event_batch_sends_one_request_per_invocation_and_formats_the_result() {
     let workspace = Workspace::new();
     let request = serde_json::json!({
         "projectId": "prj_1",
         "create": [{"deviceName": "robot", "start": "2024-01-02T03:04:05Z", "end": "2024-01-02T03:04:06Z"}],
-        "update": [{"id": "evt_two", "sessionKey": "run-42", "properties": {"note": null}}],
+        "update": [
+            {"id": "evt_two", "sessionKey": "run-42", "properties": {"note": null}},
+            {"id": "evt_three", "recordingId": "rec_1"}
+        ],
         "delete": [{"id": "evt_z"}, {"id": "evt_missing"}, {"id": "evt_a"}]
     });
     let response = serde_json::json!({
         "deleted": [{"id": "evt_z"}, {"id": "evt_a"}],
-        "updated": [{"id": "evt_two", "sessionId": "ses_1", "session": {"id": "ses_1", "key": "run-42"}}],
+        "updated": [
+            {"id": "evt_two", "session": {"id": "ses_1", "key": "run-42"}},
+            {"id": "evt_three", "recordingId": "rec_1"}
+        ],
         "created": [serde_json::from_str::<serde_json::Value>(EVENT).unwrap()]
     });
     let server = Server::new(vec![
+        Reply::json("POST", "/v1/events/batch", &response.to_string()),
         Reply::json("POST", "/v1/events/batch", &response.to_string()),
         Reply {
             status: 403,
@@ -459,42 +466,71 @@ fn event_batch_sends_one_request_and_preserves_the_result() {
         },
     ]);
     fs::write(workspace.0.join("changes.json"), request.to_string()).unwrap();
-    let args = ["events", "batch", "changes.json"];
-    let output = run(&workspace, &server, &args);
+    let batch = |format| {
+        run(
+            &workspace,
+            &server,
+            &["events", "batch", "changes.json", "--format", format],
+        )
+    };
+    let output = batch("json");
     assert_success(&output);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
         response
     );
-    let denied = run(&workspace, &server, &args);
+    let csv = batch("csv");
+    assert_success(&csv);
+    assert_eq!(
+        String::from_utf8(csv.stdout).unwrap(),
+        "Operation,ID,Resource,Resource ID\n\
+         deleted,evt_z,,\n\
+         deleted,evt_a,,\n\
+         updated,evt_two,session,ses_1\n\
+         updated,evt_three,recording,rec_1\n\
+         created,evt_one,device,dev_one\n"
+    );
+    let denied = batch("csv");
     assert!(!denied.status.success());
     assert!(denied.stdout.is_empty());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("Forbidden"));
     let requests = server.finish();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(json_body(&requests[0]), request);
+    assert_eq!(requests.len(), 3);
+    for sent in &requests {
+        assert_eq!(json_body(sent), request);
+    }
 }
 
 #[test]
 #[ignore = "requires loopback sockets"]
 fn event_batch_uses_the_default_project_and_preserves_a_sparse_response() {
     let workspace = Workspace::new();
-    let server = Server::new(vec![Reply::json(
-        "POST",
-        "/v1/events/batch",
-        r#"{"deleted":[{"id":"evt_1"}],"updated":null}"#,
-    )]);
+    let response = r#"{"deleted":[{"id":"evt_1"}],"updated":null}"#;
+    let server = Server::new(vec![
+        Reply::json("POST", "/v1/events/batch", response),
+        Reply::json("POST", "/v1/events/batch", response),
+    ]);
     let mut request = serde_json::json!({"delete": [{"id": "evt_1"}]});
     let path = workspace.0.join("delete.json");
     fs::write(&path, request.to_string()).unwrap();
-    let output = Process::spawn(
-        workspace
-            .command(&server.url)
-            .env("FOXGLOVE_DEFAULT_PROJECT_ID", "prj_1")
-            .args(["events", "batch", "-"])
-            .stdin(fs::File::open(path).unwrap()),
-    )
-    .finish();
+    let batch = |args: &[&str]| {
+        Process::spawn(
+            workspace
+                .command(&server.url)
+                .env("FOXGLOVE_DEFAULT_PROJECT_ID", "prj_1")
+                .args(["events", "batch", "-"])
+                .args(args)
+                .stdin(fs::File::open(&path).unwrap()),
+        )
+        .finish()
+    };
+    let table = batch(&[]);
+    assert_success(&table);
+    let stdout = String::from_utf8(table.stdout).unwrap();
+    assert!(stdout.starts_with(" Operation "));
+    assert!(stdout.contains("deleted"));
+    assert!(stdout.contains("evt_1"));
+    let output = batch(&["--format", "json"]);
     assert_success(&output);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),

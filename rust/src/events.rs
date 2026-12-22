@@ -14,8 +14,8 @@ use crate::cli::{
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
 use crate::output::{render_json, Format};
 use crate::records::{
-    compact_json, fetch_list, format_record, null_to_default, parse_timestamp, DeviceSummary,
-    ProjectFallback, Record, DEFAULT_LIST_LIMIT,
+    compact_json, fetch_list, format_output, format_record, null_to_default, parse_timestamp,
+    DeviceSummary, ProjectFallback, Record, DEFAULT_LIST_LIMIT,
 };
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -335,10 +335,45 @@ fn parse_batch(raw: &[u8], default_project: &str) -> Result<Value, String> {
     Ok(batch)
 }
 
+#[derive(Serialize)]
+struct EventBatchRow<'a> {
+    operation: &'static str,
+    event: &'a Value,
+}
+
+impl Record for EventBatchRow<'_> {
+    fn headers() -> &'static [&'static str] {
+        &["Operation", "ID", "Resource", "Resource ID"]
+    }
+
+    fn fields(&self) -> Vec<String> {
+        let (resource, resource_id) = [
+            ("device", "deviceId"),
+            ("recording", "recordingId"),
+            ("session", "sessionId"),
+        ]
+        .into_iter()
+        .find_map(|(name, field)| {
+            self.event[field]
+                .as_str()
+                .or_else(|| self.event[name]["id"].as_str())
+                .map(|id| (name, id))
+        })
+        .unwrap_or_default();
+        vec![
+            self.operation.to_owned(),
+            self.event["id"].as_str().unwrap_or_default().to_owned(),
+            resource.to_owned(),
+            resource_id.to_owned(),
+        ]
+    }
+}
+
 pub(crate) async fn batch_events(
     runtime: &Runtime,
     file: &Path,
     stdin: &mut dyn BufRead,
+    format: Format,
 ) -> Outcome {
     let raw = if file == Path::new("-") {
         let mut bytes = Vec::new();
@@ -363,12 +398,23 @@ pub(crate) async fn batch_events(
         .post::<_, Value>("/v1/events/batch", &batch)
         .await
     {
-        Ok(result) => {
+        Ok(result) if format == Format::Json => {
             let mut stdout = Vec::new();
             match render_json(&mut stdout, &result) {
                 Ok(()) => Outcome::success(stdout),
                 Err(error) => Outcome::failure(format!("Failed to render event batch: {error}\n")),
             }
+        }
+        Ok(result) => {
+            let mut rows = Vec::new();
+            for operation in ["deleted", "updated", "created"] {
+                if let Some(events) = result[operation].as_array() {
+                    for event in events {
+                        rows.push(EventBatchRow { operation, event });
+                    }
+                }
+            }
+            format_output(&rows, format)
         }
         Err(error) => Outcome::failure(format!("Failed to apply event batch: {error}\n")),
     }
