@@ -12,6 +12,7 @@ Command line client for the Foxglove data platform
 Usage: foxglove [OPTIONS] [COMMAND]
 
 Commands:
+  app                       Control the Foxglove desktop app
   attachments               Query and modify data attachments
   auth                      Manage authentication
   automations               List, manage, and run automations
@@ -90,3 +91,4 @@ Options:
 - [`foxglove topics`](topics.md)
 - [`foxglove upload`](upload.md)
 - [`foxglove version`](version.md)
+- [`foxglove app`](app.md)

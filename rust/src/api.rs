@@ -38,8 +38,8 @@ pub(crate) fn encode_path_segment(value: &str) -> PercentEncode<'_> {
 
 const SIGN_IN_MESSAGE: &str = "forbidden: have you signed in with `foxglove auth login`?";
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-const READ_TIMEOUT: Duration = Duration::from_secs(300);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(300);
 const GET_ATTEMPTS: u32 = 3;
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 
@@ -417,7 +417,7 @@ pub(crate) fn parse_base_url(base_url: &str) -> Result<Url, ApiError> {
     Ok(url)
 }
 
-fn is_loopback(url: &Url) -> bool {
+pub(crate) fn is_loopback(url: &Url) -> bool {
     url.host_str().is_some_and(|host| {
         host.eq_ignore_ascii_case("localhost")
             || host
@@ -1417,7 +1417,7 @@ impl ResponseStream {
     }
 }
 
-fn transport_error(error: reqwest::Error, signed: bool) -> ApiError {
+pub(crate) fn transport_error(error: reqwest::Error, signed: bool) -> ApiError {
     // Signed URL errors would otherwise print the signature.
     ApiError::Transport(if signed { error.without_url() } else { error })
 }

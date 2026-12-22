@@ -1,3 +1,6 @@
+#[path = "fake_app.rs"]
+pub mod fake_app;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -30,6 +33,7 @@ impl Workspace {
             .env("USERPROFILE", &self.0)
             .env("FOXGLOVE_BASE_URL", base_url)
             .env("FOXGLOVE_BEARER_TOKEN", "fixture")
+            .env_remove("FOXGLOVE_APP_DESCRIPTOR")
             .env_remove("BASE_URL")
             .env_remove("BEARER_TOKEN")
             .env_remove("DEFAULT_PROJECT_ID")

@@ -1,3 +1,5 @@
+#[path = "cli_integration/app.rs"]
+mod app;
 #[path = "cli_integration/automations.rs"]
 mod automations;
 #[path = "cli_integration/custom_properties.rs"]

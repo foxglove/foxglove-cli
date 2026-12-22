@@ -1,6 +1,7 @@
 //! Foxglove CLI command execution and supporting libraries.
 
 pub mod api;
+mod app;
 mod attachments;
 mod auth;
 mod automations;
