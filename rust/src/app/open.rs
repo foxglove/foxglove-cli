@@ -95,7 +95,7 @@ pub(super) async fn run(args: &AppOpenArgs) -> Result<Outcome, AppError> {
         let cause = match poll(recording.as_ref(), &known_tabs, deadline).await {
             Ok(Some(outcome)) => return Ok(outcome),
             Ok(None) => AppError::other("No new tab has the file open.".to_owned())
-                .with_hint("Look at the app to see if it opened the file, then try again."),
+                .with_hint("Look at the app. If it did not open the file, try again."),
             Err(error) if is_final(&error) => return Err(error),
             Err(error) => error,
         };

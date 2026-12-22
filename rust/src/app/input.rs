@@ -25,18 +25,16 @@ pub(super) fn read_input(
         stdin
             .read_to_string(&mut text)
             .map_err(|error| AppError::other(format!("Failed to read standard input: {error}")))?;
-        text
+        without_byte_order_mark(text)
     } else if let Some(path) = input.strip_prefix('@') {
         read_file(path)?
     } else {
         input.to_owned()
     };
-    // Windows editors and PowerShell can start a file with a byte order mark.
-    let text = text.trim_start_matches('\u{feff}');
-    let arguments: Map<String, Value> = serde_json::from_str(text).map_err(|error| {
+    let arguments: Map<String, Value> = serde_json::from_str(&text).map_err(|error| {
         let error = AppError::other(format!("--input must be a JSON object: {error}"));
         if Path::new(input).is_file() {
-            error.with_hint(format!("To read the file, use `--input @{input}`."))
+            error.with_hint(format!("To read the file, use `--input \"@{input}\"`."))
         } else {
             error
         }
@@ -126,7 +124,16 @@ fn convert(schema: &Value, text: String) -> Result<Value, &'static str> {
 
 fn read_file(path: &str) -> Result<String, AppError> {
     std::fs::read_to_string(path)
+        .map(without_byte_order_mark)
         .map_err(|error| AppError::other(format!("Failed to read {path}: {error}")))
+}
+
+/// Windows editors and PowerShell can put a byte order mark before the text.
+fn without_byte_order_mark(text: String) -> String {
+    match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    }
 }
 
 fn use_tab_option() -> AppError {

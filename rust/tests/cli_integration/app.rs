@@ -198,7 +198,7 @@ fn tool_inputs_come_from_json_files_stdin_and_fields() {
         "\u{feff}{\"text\":\"file\",\"count\":1}",
     )
     .unwrap();
-    fs::write(workspace.0.join("text.txt"), "line one\nline two\n").unwrap();
+    fs::write(workspace.0.join("text.txt"), "\u{feff}line one\nline two\n").unwrap();
     for (args, expected) in [
         (
             &["--input", r#"{"text":"inline"}"#][..],
@@ -242,7 +242,10 @@ fn tool_inputs_come_from_json_files_stdin_and_fields() {
     fake.take_calls();
     for (args, text) in [
         (&["echo", "--input", "[]"][..], "must be a JSON object"),
-        (&["echo", "--input", "input.json"], "`--input @input.json`"),
+        (
+            &["echo", "--input", "input.json"],
+            "`--input \"@input.json\"`",
+        ),
         (&["echo", "--field", "count=x"], "must be an integer"),
         (
             &["echo", "--field", "other=1"],
@@ -657,7 +660,7 @@ mod start {
         let script = workspace.0.join("Foxglove App");
         fs::write(
             &script,
-            "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nprintf '%s\\n' \"$@\" > args\nenv > environment\n\
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nenv > environment\n\
              ps -o pgid= -p $$ > group\necho $$ > pid\ncp after.json .foxglove/app.json\n",
         )
         .unwrap();

@@ -27,6 +27,10 @@ pub(super) async fn launch(
     for variable in REMOVED_VARIABLES {
         command.env_remove(variable);
     }
+    // The app must not keep the folder of the CLI in use.
+    if let Some(folder) = descriptor.executable_path.parent() {
+        command.current_dir(folder);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

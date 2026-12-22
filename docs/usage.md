@@ -961,6 +961,8 @@ $ foxglove app open drive.mcap
 $ foxglove app status
 ```
 
+When the app is closed, wait until one `app open` command ends before you run the next one.
+
 List the app's tools, describe one, and call it. The result is JSON:
 
 ```
