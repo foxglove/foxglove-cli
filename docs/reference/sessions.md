@@ -12,7 +12,7 @@ Usage: foxglove sessions [OPTIONS] <COMMAND>
 Commands:
   add         Create a session
   delete      Delete a session
-  edit        Change a session's key or custom properties
+  edit        Change a session's key, custom properties, or recordings
   get         Get a session by ID or key
   list        List sessions in your organization
   manifest    Manage the expected recordings for a session
