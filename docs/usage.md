@@ -967,7 +967,7 @@ List the app's tools, describe one, and call it. The result is JSON:
 $ foxglove app tool
 $ foxglove app tool update_global_variables --help
 $ foxglove app tool get_current_layout --field configScope=all --output layout.json
-$ foxglove app tool capture_view --output view.png
+$ foxglove app tool capture_view --field target=app --output view.png
 $ foxglove app tool record_video --output drive.mp4
 ```
 

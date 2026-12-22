@@ -242,6 +242,7 @@ fn tool_inputs_come_from_json_files_stdin_and_fields() {
     fake.take_calls();
     for (args, text) in [
         (&["echo", "--input", "[]"][..], "must be a JSON object"),
+        (&["echo", "--input", "input.json"], "`--input @input.json`"),
         (&["echo", "--field", "count=x"], "must be an integer"),
         (
             &["echo", "--field", "other=1"],
@@ -922,7 +923,10 @@ fn open_does_not_pass_its_output_pipes_to_the_app() {
             let directory = std::env::current_exe().unwrap().parent().unwrap().to_owned();
             std::fs::write(directory.join("args.tmp"), args.join("\n")).unwrap();
             std::fs::rename(directory.join("args.tmp"), directory.join("args")).unwrap();
-            std::thread::sleep(std::time::Duration::from_secs(60));
+            // The CLI stops waiting when it reads that the app does not allow it.
+            let descriptor = directory.parent().unwrap().join(".foxglove").join("app.json");
+            std::fs::rename(directory.join("disabled.json"), descriptor).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(120));
         }"#,
     )
     .unwrap();
@@ -948,16 +952,19 @@ fn open_does_not_pass_its_output_pipes_to_the_app() {
     let mut value = descriptor("closed");
     value["executablePath"] = executable.to_str().unwrap().into();
     write_descriptor(&workspace, &value);
+    value["state"] = "disabled".into();
+    fs::write(directory.join("disabled.json"), value.to_string()).unwrap();
 
+    // PowerShell can need more than 15 s to start on a busy computer.
     let begin = std::time::Instant::now();
     let output = workspace
         .command("http://127.0.0.1:1")
         .env("PSModulePath", &modules)
-        .args(["app", "open", "my drive.mcap", "--timeout", "15"])
+        .args(["app", "open", "my drive.mcap", "--timeout", "90"])
         .output()
         .unwrap();
-    assert_failure(&output, 6, &["did not report my drive.mcap as open"]);
-    assert!(begin.elapsed() < std::time::Duration::from_secs(45));
+    assert_failure(&output, 3, &["not allowed to control"]);
+    assert!(begin.elapsed() < std::time::Duration::from_secs(110));
     assert_eq!(
         fs::read_to_string(directory.join("args")).unwrap(),
         recording.to_str().unwrap()

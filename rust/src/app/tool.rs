@@ -536,11 +536,11 @@ fn input_summary(name: &str, schema: &Value, required: bool) -> String {
 fn first_sentence(text: &str) -> &str {
     let line = text.trim_start().lines().next().unwrap_or_default();
     let end = line.match_indices(". ").find(|(index, _)| {
-        // A lowercase letter after the period means an abbreviation, such as "e.g. a topic".
+        // Abbreviations such as "e.g." come before a lowercase letter or a quotation mark.
         line[index + 2..]
             .chars()
             .next()
-            .is_some_and(|next| !next.is_lowercase() && next != '`')
+            .is_some_and(|next| !next.is_lowercase() && !matches!(next, '`' | '\'' | '"'))
     });
     end.map_or(line, |(index, _)| &line[..=index])
 }
@@ -556,6 +556,10 @@ mod tests {
             (
                 "Use a view, e.g. `/view`, or a tab. Then wait.",
                 "Use a view, e.g. `/view`, or a tab.",
+            ),
+            (
+                "Panel id (e.g. 'Plot!abc'). Required.",
+                "Panel id (e.g. 'Plot!abc').",
             ),
             ("Read v1.2 files\n\nMore. Text", "Read v1.2 files"),
             ("", ""),

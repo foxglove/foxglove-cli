@@ -1,6 +1,7 @@
 //! Tool arguments from `--input`, `--field` and `--tab`.
 
 use std::io::BufRead;
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
@@ -30,8 +31,14 @@ pub(super) fn read_input(
     } else {
         input.to_owned()
     };
-    let arguments: Map<String, Value> = serde_json::from_str(&text)
-        .map_err(|error| AppError::other(format!("--input must be a JSON object: {error}")))?;
+    let arguments: Map<String, Value> = serde_json::from_str(&text).map_err(|error| {
+        let error = AppError::other(format!("--input must be a JSON object: {error}"));
+        if Path::new(input).is_file() {
+            error.with_hint(format!("To read the file, use `--input @{input}`."))
+        } else {
+            error
+        }
+    })?;
     if arguments.contains_key(TAB_FIELD) {
         return Err(use_tab_option());
     }
