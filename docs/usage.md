@@ -951,9 +951,9 @@ foxglove automations runs list --project-id prj_123 --execution finished \
 
 A run's `status` stays `pending`, `running`, `succeeded`, or `failed`. Run output
 also shows `execution`, whether Foxglove ran the automation to the end
-(`pending`, `running`, `finished`, `error`, or `blocked`), and `result`, what the
-agent reported (`succeeded`, `needs_review`, `failed`, or `no_result`), along
-with the agent's one-sentence result summary and the model the run used.
+(`pending`, `running`, `finished`, `error`, or `blocked`), and the recorded `result`
+(`succeeded`, `needs_review`, `failed`, `no_result`, or `not_applicable`). The output
+also includes the agent's one-sentence result summary and the model the run used.
 
 Delete a run and its chat. A run that is still in progress stops:
 
