@@ -789,7 +789,7 @@ pub(crate) struct ExportArgs {
     )]
     pub(crate) include_attachments: bool,
     #[arg(
-        long, help = "Select hosted (true) or self-hosted (false) recordings",
+        long, help = "Set the export request's isHosted field (omit to leave it unset)",
         action = clap::ArgAction::Set,
         num_args = 0..=1,
         require_equals = true,

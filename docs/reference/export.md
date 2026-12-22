@@ -45,7 +45,7 @@ Options:
           [default: false]
 
       --is-hosted[=<IS_HOSTED>]
-          Select hosted (true) or self-hosted (false) recordings
+          Set the export request's isHosted field (omit to leave it unset)
 
       --key <KEY>
           Recording key
