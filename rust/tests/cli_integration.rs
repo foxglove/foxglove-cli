@@ -872,6 +872,26 @@ fn explicit_export_formats_request_mcap() {
     }
 }
 
+#[test]
+#[ignore = "requires loopback sockets"]
+fn export_preserves_explicit_and_omitted_hosted_selection() {
+    let workspace = Workspace::new();
+    for (flag, expected) in [
+        (None, None),
+        (Some("--is-hosted"), Some(serde_json::json!(true))),
+        (Some("--is-hosted=false"), Some(serde_json::json!(false))),
+    ] {
+        let server = Server::new(export_replies(recording(&[])));
+        let mut args = vec!["export", "--recording-id", "rec"];
+        args.extend(flag);
+        assert_success(&run(&workspace, &server, &args));
+        assert_eq!(
+            json_body(&server.finish()[0]).get("isHosted"),
+            expected.as_ref()
+        );
+    }
+}
+
 #[derive(Default)]
 struct Records {
     channels: BTreeMap<u16, Channel>,
@@ -978,6 +998,7 @@ fn resumed_exports_do_not_request_the_replay_again() {
         "export",
         "--recording-id",
         "rec",
+        "--is-hosted=false",
         "--start",
         "2024-01-01T00:00:01Z",
         "--end",
@@ -994,6 +1015,7 @@ fn resumed_exports_do_not_request_the_replay_again() {
     let requests = server.finish();
     assert_eq!(requests.len(), 4);
     let resumed = json_body(&requests[2]);
+    assert_eq!(resumed["isHosted"], false);
     assert_eq!(resumed["start"], "2024-01-01T00:00:02Z");
     assert!(resumed.get("replayPolicy").is_none(), "{resumed}");
     assert!(resumed.get("replayLookbackSeconds").is_none(), "{resumed}");
@@ -7052,34 +7074,36 @@ fn upload_reports_the_request_id() {
     let workspace = Workspace::new();
     let data = recording(&[message(1, 1, vec![1])]);
     fs::write(workspace.0.join("fixture.mcap"), &data).unwrap();
-    let server = Server::new(vec![
-        Reply::json(
-            "POST",
-            "/v1/data/upload",
-            r#"{"link":"{BASE_URL}/storage/fixture","requestId":"req_fixture"}"#,
-        ),
-        Reply::json("PUT", "/storage/fixture", ""),
-    ]);
-    let output = run(
-        &workspace,
-        &server,
-        &["upload", "--device-id", "dev_fixture", "fixture.mcap"],
-    );
-    assert_success(&output);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with("\nUploaded fixture.mcap (upload request ID: req_fixture)\n"),
-        "{stderr}"
-    );
-    let requests = server.finish();
-    assert_eq!(
-        json_body(&requests[0]),
-        serde_json::json!({
-            "filename": "fixture.mcap",
-            "deviceId": "dev_fixture",
-        })
-    );
-    assert!(requests[1].ends_with(&*String::from_utf8_lossy(&data)));
+    for filename in [None, Some("remote.mcap")] {
+        let server = Server::new(vec![
+            Reply::json(
+                "POST",
+                "/v1/data/upload",
+                r#"{"link":"{BASE_URL}/storage/fixture","requestId":"req_fixture"}"#,
+            ),
+            Reply::json("PUT", "/storage/fixture", ""),
+        ]);
+        let mut args = vec!["upload", "--device-id", "dev_fixture", "fixture.mcap"];
+        if let Some(filename) = filename {
+            args.extend(["--filename", filename]);
+        }
+        let output = run(&workspace, &server, &args);
+        assert_success(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.ends_with("\nUploaded fixture.mcap (upload request ID: req_fixture)\n"),
+            "{stderr}"
+        );
+        let requests = server.finish();
+        assert_eq!(
+            json_body(&requests[0]),
+            serde_json::json!({
+                "filename": filename.unwrap_or("fixture.mcap"),
+                "deviceId": "dev_fixture",
+            })
+        );
+        assert!(requests[1].ends_with(&*String::from_utf8_lossy(&data)));
+    }
 }
 
 #[test]

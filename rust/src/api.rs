@@ -225,6 +225,8 @@ pub struct StreamRequest {
     pub compression_format: Option<String>,
     #[serde(skip_serializing_if = "is_false")]
     pub include_attachments: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_hosted: Option<bool>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub replay_policy: String,
     #[serde(skip_serializing_if = "is_zero")]

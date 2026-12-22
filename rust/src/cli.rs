@@ -788,6 +788,15 @@ pub(crate) struct ExportArgs {
         value_parser = parse_bool
     )]
     pub(crate) include_attachments: bool,
+    #[arg(
+        long, help = "Select hosted (true) or self-hosted (false) recordings",
+        action = clap::ArgAction::Set,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = parse_bool
+    )]
+    pub(crate) is_hosted: Option<bool>,
     #[arg(long, help = "Recording key", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) key: Option<String>,
     #[arg(long, short = 'o', help = "Output file", value_hint = ValueHint::FilePath, allow_hyphen_values = true)]
@@ -830,6 +839,8 @@ pub(crate) struct UploadArgs {
     pub(crate) device_id: Option<String>,
     #[arg(long, help = "Device name", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) device_name: Option<String>,
+    #[arg(long, help = "Uploaded filename (default: local file basename)", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    pub(crate) filename: Option<String>,
     #[arg(long, help = "Recording key", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) key: Option<String>,
     #[arg(long, help = PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]

@@ -27,13 +27,13 @@ pub(crate) async fn upload_file(runtime: &Runtime, args: &UploadArgs) -> Outcome
     if let Err(error) = validate(path) {
         return Outcome::failure(format!("Failed to import {}: {error}\n", args.file));
     }
-    let upload_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_owned();
     let request = UploadRequest {
-        filename: upload_name,
+        filename: args.filename.clone().unwrap_or_else(|| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_owned()
+        }),
         project_id,
         key: args.key.clone().unwrap_or_default(),
         device_id: args.device_id.clone().unwrap_or_default(),

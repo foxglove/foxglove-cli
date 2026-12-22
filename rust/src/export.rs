@@ -163,6 +163,7 @@ fn stream_request(args: &ExportArgs, default_project: &str) -> Result<StreamRequ
         output_format,
         compression_format: args.compression.clone(),
         include_attachments: args.include_attachments,
+        is_hosted: args.is_hosted,
         replay_policy: args.replay_policy.clone().unwrap_or_default(),
         replay_lookback_seconds: args.replay_lookback_seconds.unwrap_or_default(),
         topics: topic_list(args.topics.as_deref())?,

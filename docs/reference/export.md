@@ -44,6 +44,9 @@ Options:
 
           [default: false]
 
+      --is-hosted[=<IS_HOSTED>]
+          Select hosted (true) or self-hosted (false) recordings
+
       --key <KEY>
           Recording key
 
