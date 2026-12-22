@@ -1,6 +1,8 @@
 //! Event commands.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::BufRead;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,10 +12,10 @@ use crate::cli::{
     EventAddArgs, EventEditArgs, EventGetArgs, EventIdArgs, EventListArgs, EventTarget,
 };
 use crate::custom_properties::{check_property_edits, properties, remove_properties};
-use crate::output::Format;
+use crate::output::{render_json, Format};
 use crate::records::{
-    compact_json, fetch_list, format_record, null_to_default, parse_timestamp, DeviceSummary,
-    ProjectFallback, Record, DEFAULT_LIST_LIMIT,
+    compact_json, fetch_list, format_output, format_record, null_to_default, parse_timestamp,
+    DeviceSummary, ProjectFallback, Record, DEFAULT_LIST_LIMIT,
 };
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -282,6 +284,142 @@ fn event_endpoint(id: &str) -> String {
     format!("/v1/events/{}", encode_path_segment(id))
 }
 
+const MAX_EVENT_BATCH_OPERATIONS: usize = 50;
+
+fn parse_batch(raw: &[u8], default_project: &str) -> Result<Value, String> {
+    let mut batch: Value = serde_json::from_slice(raw)
+        .map_err(|error| format!("Invalid event batch JSON: {error}"))?;
+    let project_id = batch
+        .as_object_mut()
+        .ok_or("An event batch must be a JSON object")?
+        .entry("projectId")
+        .or_insert_with(|| Value::from(default_project));
+    if project_id.as_str().is_none_or(|id| id.trim().is_empty()) {
+        return Err("An event batch requires a nonempty projectId".to_owned());
+    }
+    let mut count = 0;
+    let mut ids = HashMap::new();
+    for group in ["create", "update", "delete"] {
+        let Some(items) = batch.get(group) else {
+            continue;
+        };
+        let items = items
+            .as_array()
+            .ok_or_else(|| format!("{group} must be an array"))?;
+        count += items.len();
+        if count > MAX_EVENT_BATCH_OPERATIONS {
+            return Err(format!(
+                "An event batch can contain at most {MAX_EVENT_BATCH_OPERATIONS} operations"
+            ));
+        }
+        if group == "create" {
+            continue;
+        }
+        for (index, item) in items.iter().enumerate() {
+            let position = index + 1;
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| format!("{group} item {position} needs a nonempty event ID"))?;
+            if let Some((first_group, first_position)) = ids.insert(id, (group, position)) {
+                return Err(format!(
+                    "{first_group} item {first_position} and {group} item {position} have the same event ID"
+                ));
+            }
+        }
+    }
+    if count == 0 {
+        return Err("An event batch must contain at least one operation".to_owned());
+    }
+    Ok(batch)
+}
+
+#[derive(Serialize)]
+struct EventBatchRow<'a> {
+    operation: &'static str,
+    event: &'a Value,
+}
+
+impl Record for EventBatchRow<'_> {
+    fn headers() -> &'static [&'static str] {
+        &["Operation", "ID", "Resource", "Resource ID"]
+    }
+
+    fn fields(&self) -> Vec<String> {
+        let (resource, resource_id) = [
+            ("device", "deviceId"),
+            ("recording", "recordingId"),
+            ("session", "sessionId"),
+        ]
+        .into_iter()
+        .find_map(|(name, field)| {
+            self.event[field]
+                .as_str()
+                .or_else(|| self.event[name]["id"].as_str())
+                .map(|id| (name, id))
+        })
+        .unwrap_or_default();
+        vec![
+            self.operation.to_owned(),
+            self.event["id"].as_str().unwrap_or_default().to_owned(),
+            resource.to_owned(),
+            resource_id.to_owned(),
+        ]
+    }
+}
+
+pub(crate) async fn batch_events(
+    runtime: &Runtime,
+    file: &Path,
+    stdin: &mut dyn BufRead,
+    format: Format,
+) -> Outcome {
+    let raw = if file == Path::new("-") {
+        let mut bytes = Vec::new();
+        if let Err(error) = stdin.read_to_end(&mut bytes) {
+            return Outcome::failure(format!("Failed to read standard input: {error}\n"));
+        }
+        bytes
+    } else {
+        match tokio::fs::read(file).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return Outcome::failure(format!("Failed to read {}: {error}\n", file.display()))
+            }
+        }
+    };
+    let batch = match parse_batch(&raw, &runtime.project_id) {
+        Ok(batch) => batch,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
+    match runtime
+        .client
+        .post::<_, Value>("/v1/events/batch", &batch)
+        .await
+    {
+        Ok(result) if format == Format::Json => {
+            let mut stdout = Vec::new();
+            match render_json(&mut stdout, &result) {
+                Ok(()) => Outcome::success(stdout),
+                Err(error) => Outcome::failure(format!("Failed to render event batch: {error}\n")),
+            }
+        }
+        Ok(result) => {
+            let mut rows = Vec::new();
+            for operation in ["deleted", "updated", "created"] {
+                if let Some(events) = result[operation].as_array() {
+                    for event in events {
+                        rows.push(EventBatchRow { operation, event });
+                    }
+                }
+            }
+            format_output(&rows, format)
+        }
+        Err(error) => Outcome::failure(format!("Failed to apply event batch: {error}\n")),
+    }
+}
+
 pub(crate) async fn get_event(runtime: &Runtime, args: &EventGetArgs, format: Format) -> Outcome {
     match runtime
         .client
@@ -394,8 +532,37 @@ pub(crate) async fn edit_event(runtime: &Runtime, args: &EventEditArgs) -> Outco
 
 #[cfg(test)]
 mod tests {
-    use super::{create_event_request, event_patch, Event};
+    use super::{create_event_request, event_patch, parse_batch, Event};
     use crate::cli::{EventAddArgs, EventEditArgs, EventTarget};
+
+    #[test]
+    fn event_batch_checks_project_event_ids_and_combined_limit() {
+        for invalid in [
+            "{",
+            r#"{"delete":[{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","create":[]}"#,
+            r#"{"projectId":"prj_1","update":{}}"#,
+            r#"{"projectId":"prj_1","update":[{}]}"#,
+            r#"{"projectId":"prj_1","delete":[{"id":" "}]}"#,
+            r#"{"projectId":"prj_1","update":[{"id":"evt_1"},{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","delete":[{"id":"evt_1"},{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","update":[{"id":"evt_1"}],"delete":[{"id":"evt_1"}]}"#,
+        ] {
+            assert!(parse_batch(invalid.as_bytes(), "").is_err());
+        }
+        let empty_project = br#"{"projectId":"","delete":[{"id":"evt_1"}]}"#;
+        assert!(parse_batch(empty_project, "prj_default").is_err());
+        let deletes: Vec<_> = (0..50)
+            .map(|i| serde_json::json!({"id":format!("evt_{i}")}))
+            .collect();
+        let mut batch = serde_json::json!({"projectId":"prj_1","delete":deletes});
+        assert_eq!(
+            parse_batch(batch.to_string().as_bytes(), "prj_default").unwrap(),
+            batch
+        );
+        batch["update"] = serde_json::json!([{"id":"evt_other", "deviceId":"dev_1"}]);
+        assert!(parse_batch(batch.to_string().as_bytes(), "").is_err());
+    }
 
     #[test]
     fn a_new_event_names_its_device_by_id_or_name() {

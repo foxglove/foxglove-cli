@@ -488,6 +488,28 @@ $ foxglove events edit evt_idMGJImlICYP4dcy --end 2023-04-19T13:27:00Z \
 $ foxglove events delete evt_idMGJImlICYP4dcy
 ```
 
+Use `events batch` to create, update, or delete up to 50 events in one project.
+Specify `projectId` in the [batch request](https://docs.foxglove.dev/api/events/batch-mutate-events)
+or use your default project. If any change fails, Foxglove applies none of them.
+
+For example, record a stop and the time the robot started moving again:
+
+```
+$ cat changes.json
+{
+  "projectId": "prj_123",
+  "create": [
+    {"deviceName": "RobotA", "start": "2023-04-19T13:26:37Z", "end": "2023-04-19T13:26:42Z", "metadata": {"state": "stopped"}},
+    {"deviceName": "RobotA", "start": "2023-04-19T13:26:42Z", "end": "2023-04-19T13:26:42Z", "metadata": {"state": "moving"}}
+  ]
+}
+$ foxglove events batch changes.json
+```
+
+To read the request from standard input, use `foxglove events batch -`.
+The table lists deleted, updated, and created events in that order.
+Use `--format csv` for the same rows or `--format json` for the full API response.
+
 Event types define the custom properties an event carries. Create one with its
 custom properties in display order, marking those every event must set with
 `:required`:

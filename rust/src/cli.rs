@@ -2120,6 +2120,17 @@ enum EventsCommand {
         after_help = "Example: foxglove events add --project-id prj_123 --session-key run-42 --start 2026-01-01T00:00:00Z --end 2026-01-01T00:00:01Z"
     )]
     Add(EventAddArgs),
+    #[command(
+        about = "Create, update, move, or delete events in one request",
+        long_about = "Create, update, or delete up to 50 events in one project. The JSON file must contain at least one change in the create, update, or delete arrays. If you omit projectId, the CLI uses your default project. To move an event, include its id and the new device, recording, or session in the update.\n\nIf any change fails, the API rolls back the batch. Use --format json to print the full API response.",
+        after_help = "Example: foxglove events batch changes.json\n\nFor the request fields, see https://docs.foxglove.dev/api/events/batch-mutate-events"
+    )]
+    Batch {
+        #[command(flatten)]
+        format: FormatArgs,
+        #[arg(value_name = "FILE", value_hint = ValueHint::FilePath, help = "JSON request file, or - to read from standard input")]
+        file: PathBuf,
+    },
     #[command(about = "Delete an event")]
     Delete(EventIdArgs),
     #[command(
@@ -3437,6 +3448,7 @@ async fn dispatch(cli: Cli, stdin: &mut dyn BufRead, writer: &mut dyn Write) -> 
                 config.as_deref(),
                 client_id.as_deref(),
                 debug,
+                stdin,
                 writer,
             )
             .await
@@ -3539,6 +3551,7 @@ async fn dispatch_api_command(
     config_path: Option<&std::path::Path>,
     client_id: Option<&str>,
     debug: bool,
+    stdin: &mut dyn BufRead,
     writer: &mut dyn Write,
 ) -> Outcome {
     let runtime = match runtime::load(config_path, client_id, debug) {
@@ -3578,7 +3591,7 @@ async fn dispatch_api_command(
         CliCommand::Devices(command) => dispatch_device_command(&runtime, command).await,
         CliCommand::Episodes(command) => dispatch_episode_command(&runtime, command).await,
         CliCommand::EventTypes(command) => dispatch_event_type_command(&runtime, command).await,
-        CliCommand::Events(command) => dispatch_event_command(&runtime, command).await,
+        CliCommand::Events(command) => dispatch_event_command(&runtime, command, stdin).await,
         CliCommand::Extensions(command) => dispatch_extension_command(&runtime, command).await,
         CliCommand::ImportErrors(ImportErrorsCommand::List(args)) => {
             let format = args.format.format;
@@ -3862,9 +3875,16 @@ async fn dispatch_dataset_version_command(
     }
 }
 
-async fn dispatch_event_command(runtime: &runtime::Runtime, command: EventsCommand) -> Outcome {
+async fn dispatch_event_command(
+    runtime: &runtime::Runtime,
+    command: EventsCommand,
+    stdin: &mut dyn BufRead,
+) -> Outcome {
     match command {
         EventsCommand::Add(args) => events::add_event(runtime, &args).await,
+        EventsCommand::Batch { file, format } => {
+            events::batch_events(runtime, &file, stdin, format.format).await
+        }
         EventsCommand::Delete(args) => events::delete_event(runtime, &args).await,
         EventsCommand::Edit(args) => events::edit_event(runtime, &args).await,
         EventsCommand::Get(args) => {

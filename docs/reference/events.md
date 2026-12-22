@@ -11,6 +11,7 @@ Usage: foxglove events [OPTIONS] <COMMAND>
 
 Commands:
   add     Add an event to a device, recording, or session
+  batch   Create, update, move, or delete events in one request
   delete  Delete an event
   edit    Move an event or edit its time range, event type, metadata, or properties
   get     Get an event
@@ -36,6 +37,7 @@ Options:
 ## Subcommands
 
 - [`foxglove events add`](events-add.md)
+- [`foxglove events batch`](events-batch.md)
 - [`foxglove events delete`](events-delete.md)
 - [`foxglove events edit`](events-edit.md)
 - [`foxglove events get`](events-get.md)
