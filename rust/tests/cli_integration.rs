@@ -477,24 +477,30 @@ fn event_batch_sends_one_request_and_preserves_the_result() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
-fn event_batch_reads_only_the_requested_group_from_stdin() {
+fn event_batch_uses_the_default_project_and_preserves_a_sparse_response() {
     let workspace = Workspace::new();
     let server = Server::new(vec![Reply::json(
         "POST",
         "/v1/events/batch",
-        r#"{"deleted":[{"id":"evt_1"}],"updated":[],"created":[]}"#,
+        r#"{"deleted":[{"id":"evt_1"}],"updated":null}"#,
     )]);
-    let request = serde_json::json!({"projectId": "prj_1", "delete": [{"id": "evt_1"}]});
+    let mut request = serde_json::json!({"delete": [{"id": "evt_1"}]});
     let path = workspace.0.join("delete.json");
     fs::write(&path, request.to_string()).unwrap();
     let output = Process::spawn(
         workspace
             .command(&server.url)
+            .env("FOXGLOVE_DEFAULT_PROJECT_ID", "prj_1")
             .args(["events", "batch", "-"])
             .stdin(fs::File::open(path).unwrap()),
     )
     .finish();
     assert_success(&output);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!({"deleted":[{"id":"evt_1"}],"updated":null})
+    );
+    request["projectId"] = serde_json::json!("prj_1");
     assert_eq!(json_body(&server.finish()[0]), request);
 }
 

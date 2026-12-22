@@ -284,20 +284,15 @@ fn event_endpoint(id: &str) -> String {
     format!("/v1/events/{}", encode_path_segment(id))
 }
 
-#[derive(Deserialize, Serialize)]
-struct EventBatchResult {
-    deleted: Vec<Value>,
-    updated: Vec<Value>,
-    created: Vec<Value>,
-}
-
-fn parse_batch(raw: &[u8]) -> Result<Value, String> {
-    let batch: Value = serde_json::from_slice(raw)
+fn parse_batch(raw: &[u8], default_project: &str) -> Result<Value, String> {
+    let mut batch: Value = serde_json::from_slice(raw)
         .map_err(|error| format!("Invalid event batch JSON: {error}"))?;
-    if batch["projectId"]
-        .as_str()
-        .is_none_or(|id| id.trim().is_empty())
-    {
+    let project_id = batch
+        .as_object_mut()
+        .ok_or("An event batch must be a JSON object")?
+        .entry("projectId")
+        .or_insert_with(|| Value::from(default_project));
+    if project_id.as_str().is_none_or(|id| id.trim().is_empty()) {
         return Err("An event batch requires a nonempty projectId".to_owned());
     }
     let mut count = 0;
@@ -334,13 +329,13 @@ pub(crate) async fn batch_events(
             }
         }
     };
-    let batch = match parse_batch(&raw) {
+    let batch = match parse_batch(&raw, &runtime.project_id) {
         Ok(batch) => batch,
         Err(error) => return Outcome::failure(format!("{error}\n")),
     };
     match runtime
         .client
-        .post::<_, EventBatchResult>("/v1/events/batch", &batch)
+        .post::<_, Value>("/v1/events/batch", &batch)
         .await
     {
         Ok(result) => {
@@ -477,15 +472,20 @@ mod tests {
             r#"{"projectId":"prj_1","create":[]}"#,
             r#"{"projectId":"prj_1","update":{}}"#,
         ] {
-            assert!(parse_batch(invalid.as_bytes()).is_err());
+            assert!(parse_batch(invalid.as_bytes(), "").is_err());
         }
+        let empty_project = br#"{"projectId":"","delete":[{"id":"evt_1"}]}"#;
+        assert!(parse_batch(empty_project, "prj_default").is_err());
         let deletes: Vec<_> = (0..50)
             .map(|i| serde_json::json!({"id":format!("evt_{i}")}))
             .collect();
         let mut batch = serde_json::json!({"projectId":"prj_1","delete":deletes});
-        assert!(parse_batch(batch.to_string().as_bytes()).is_ok());
+        assert_eq!(
+            parse_batch(batch.to_string().as_bytes(), "prj_default").unwrap(),
+            batch
+        );
         batch["update"] = serde_json::json!([{"id":"evt_other", "deviceId":"dev_1"}]);
-        assert!(parse_batch(batch.to_string().as_bytes()).is_err());
+        assert!(parse_batch(batch.to_string().as_bytes(), "").is_err());
     }
 
     #[test]
