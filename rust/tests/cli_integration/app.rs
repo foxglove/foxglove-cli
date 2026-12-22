@@ -195,7 +195,7 @@ fn tool_inputs_come_from_json_files_stdin_and_fields() {
     });
     fs::write(
         workspace.0.join("input.json"),
-        r#"{"text":"file","count":1}"#,
+        "\u{feff}{\"text\":\"file\",\"count\":1}",
     )
     .unwrap();
     fs::write(workspace.0.join("text.txt"), "line one\nline two\n").unwrap();
@@ -422,10 +422,12 @@ fn output_saves_the_file_that_each_tool_makes() {
     );
 
     fake.take_calls();
+    let long_name = "x".repeat(300);
     for (tool, file, text) in [
         ("echo", "s.ts", "already exists"),
         ("echo", "missing/e.json", "does not exist"),
         ("echo", "missing/", "not a file name"),
+        ("echo", &long_name, "Failed to write"),
         ("future", "f.bin", "Update the Foxglove CLI"),
     ] {
         let output = app(&workspace, &["tool", tool, "--output", file]);
@@ -850,6 +852,23 @@ mod start {
         let output = app(&workspace, &["open", "--timeout", "1"]);
         assert_failure(&output, 6, &["not ready within 1 s", "not running"]);
         assert!(!String::from_utf8_lossy(&output.stderr).contains("Hint"));
+    }
+
+    #[test]
+    #[ignore = "requires local sockets"]
+    fn a_file_without_read_permission_starts_nothing() {
+        let workspace = Workspace::new();
+        let recording = workspace.0.join("drive.mcap");
+        fs::write(&recording, "").unwrap();
+        fs::set_permissions(&recording, fs::Permissions::from_mode(0o000)).unwrap();
+        // Permissions do not stop root.
+        if fs::File::open(&recording).is_ok() {
+            return;
+        }
+        install(&workspace, &descriptor("closed"), &descriptor("closed"));
+        let output = app(&workspace, &["open", "drive.mcap"]);
+        assert_failure(&output, 1, &["Permission denied"]);
+        assert!(!started(&workspace));
     }
 
     #[test]

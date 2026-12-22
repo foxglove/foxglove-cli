@@ -49,13 +49,8 @@ impl Drop for NewFile {
     }
 }
 
-/// Check that a file can be created at `path`, so that no tool runs when its result cannot be
-/// saved.
+/// Create and remove a file at `path`, so that no tool runs when its result cannot be saved.
 pub(super) fn check_target(path: &Path) -> Result<(), AppError> {
-    // A dangling symlink also counts as a file that exists.
-    if fs::symlink_metadata(path).is_ok() {
-        return Err(write_error(path, &io::ErrorKind::AlreadyExists.into()));
-    }
     if path
         .as_os_str()
         .to_string_lossy()
@@ -76,7 +71,9 @@ pub(super) fn check_target(path: &Path) -> Result<(), AppError> {
             parent.display()
         )));
     }
-    Ok(())
+    NewFile::create(path)
+        .map(drop)
+        .map_err(|error| write_error(path, &error))
 }
 
 pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), AppError> {

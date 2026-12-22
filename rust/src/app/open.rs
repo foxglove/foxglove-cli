@@ -48,6 +48,8 @@ impl OpenFile {
         {
             return Err(failed(&"not a file"));
         }
+        // The app does not report a file that it cannot read.
+        std::fs::File::open(&resolved).map_err(|error| failed(&error))?;
         let name = resolved
             .file_name()
             .unwrap_or_default()
@@ -92,7 +94,8 @@ pub(super) async fn run(args: &AppOpenArgs) -> Result<Outcome, AppError> {
     loop {
         let cause = match poll(recording.as_ref(), &known_tabs, deadline).await {
             Ok(Some(outcome)) => return Ok(outcome),
-            Ok(None) => AppError::other("No new tab has the file open.".to_owned()),
+            Ok(None) => AppError::other("No new tab has the file open.".to_owned())
+                .with_hint("Look at the app to see if it opened the file, then try again."),
             Err(error) if is_final(&error) => return Err(error),
             Err(error) => error,
         };
