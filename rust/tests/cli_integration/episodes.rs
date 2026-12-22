@@ -221,6 +221,57 @@ fn episode_properties_are_looked_up_and_sent_typed_on_creation() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
+fn episode_file_creates_mixed_inputs_in_one_request() {
+    let workspace = Workspace::new();
+    let file = workspace.0.join("episodes.json");
+    let batch = serde_json::json!({"episodes": [
+        {"eventId": "evt_one", "properties": {"reviewed": false}},
+        {
+            "recordings": ["rec_one", "rec_two"],
+            "startTime": "2026-04-19T13:22:44.000000001Z",
+            "endTime": "2026-04-19T13:23:14.000000001Z",
+            "properties": {"tags": []},
+        },
+    ]});
+    std::fs::write(&file, batch.to_string()).unwrap();
+    let server = Server::new(vec![Reply::json(
+        "POST",
+        "/v1/episodes",
+        r#"{"episodes":[{"id":"ep_two","created":true},{"id":"ep_one","created":false}]}"#,
+    )]);
+    let output = run(
+        &workspace,
+        &server,
+        &[
+            "episodes",
+            "add",
+            "--file",
+            file.to_str().unwrap(),
+            "--project-id",
+            "prj_default",
+            "--format",
+            "json",
+        ],
+    );
+    assert_success(&output);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!({"data": [
+            {"id": "ep_two", "created": true},
+            {"id": "ep_one", "created": false},
+        ]})
+    );
+    assert_eq!(
+        json_body(&server.finish()[0]),
+        serde_json::json!({
+            "projectId": "prj_default",
+            "episodes": batch["episodes"],
+        })
+    );
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
 fn episode_creation_reports_credit_and_other_api_errors() {
     for (status, body, expected) in [
         (402, r#"{"error":"Payment is required to create more episodes, either by upgrading to a paid plan or purchasing additional credits","code":"CreditsExhausted"}"#, "Episode creation blocked: Payment is required to create more episodes, either by upgrading to a paid plan or purchasing additional credits\n"),

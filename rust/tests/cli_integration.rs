@@ -5905,12 +5905,12 @@ fn event_episode_errors_from_the_api_are_shown_in_full() {
 }
 
 #[test]
-fn an_episode_takes_either_an_event_or_recordings() {
+fn episode_add_accepts_one_source() {
     let workspace = Workspace::new();
     for (flags, expected) in [
         (
             vec![],
-            "error: the following required arguments were not provided:\n  <--event-id <EVENT_ID>|--recording-id <RECORDING_ID>>\n",
+            "error: the following required arguments were not provided:\n  <--event-id <EVENT_ID>|--recording-id <RECORDING_ID>|--file <FILE>>\n",
         ),
         (
             vec!["--event-id", "evt_one", "--recording-id", "rec_one"],
@@ -5923,6 +5923,14 @@ fn an_episode_takes_either_an_event_or_recordings() {
         (
             vec!["--event-id", "evt_one", "--end", "2024-01-03"],
             "error: the argument '--event-id <EVENT_ID>' cannot be used with '--end <END>'\n",
+        ),
+        (
+            vec!["--file", "episodes.json", "--event-id", "evt_one"],
+            "error: the argument '--file <FILE>' cannot be used with '--event-id <EVENT_ID>'\n",
+        ),
+        (
+            vec!["--file", "episodes.json", "--property", "note:x"],
+            "error: the argument '--file <FILE>' cannot be used with '--property <PROPERTY>'\n",
         ),
         (
             vec!["--recording-id", "rec_one", "--metadata", "{}"],

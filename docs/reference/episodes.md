@@ -10,7 +10,7 @@ List and manage episodes
 Usage: foxglove episodes [OPTIONS] <COMMAND>
 
 Commands:
-  add        Create an episode, or get the existing one with matching window, recordings, and properties
+  add        Get or create one or more episodes
   delete     Delete an episode
   edit       Edit an episode (requires API access to episode properties)
   edit-bulk  Apply episode edits atomically from a JSON file
