@@ -788,15 +788,6 @@ pub(crate) struct ExportArgs {
         value_parser = parse_bool
     )]
     pub(crate) include_attachments: bool,
-    #[arg(
-        long, help = "Set the export request's isHosted field (omit to leave it unset)",
-        action = clap::ArgAction::Set,
-        num_args = 0..=1,
-        require_equals = true,
-        default_missing_value = "true",
-        value_parser = parse_bool
-    )]
-    pub(crate) is_hosted: Option<bool>,
     #[arg(long, help = "Recording key", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) key: Option<String>,
     #[arg(long, short = 'o', help = "Output file", value_hint = ValueHint::FilePath, allow_hyphen_values = true)]

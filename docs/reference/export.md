@@ -44,9 +44,6 @@ Options:
 
           [default: false]
 
-      --is-hosted[=<IS_HOSTED>]
-          Set the export request's isHosted field (omit to leave it unset)
-
       --key <KEY>
           Recording key
 
