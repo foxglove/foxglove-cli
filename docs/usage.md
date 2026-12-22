@@ -610,8 +610,9 @@ foxglove episodes add --project-id prj_123 --file episodes.json --format json
 
 Each result reports its episode ID and whether this request created it, in file
 order. Each input uses either `eventId` or `recordings`. Recording inputs can
-include both `startTime` and `endTime` to set the window. Both input types can
-include `properties` with JSON values matching the configured property types.
+include both `startTime` and `endTime` to set the window. File timestamps must
+use RFC 3339. Both input types can include `properties` with JSON values matching
+the configured property types.
 The API allows at most 100,000 recording memberships and 10,000 memberships
 resolved from events per request.
 
