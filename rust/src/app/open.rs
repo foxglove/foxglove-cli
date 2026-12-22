@@ -115,15 +115,20 @@ fn is_final(error: &AppError) -> bool {
 fn timed_out(seconds: u64, recording: Option<&OpenFile>, cause: AppError) -> AppError {
     let message = match recording {
         Some(file) => format!(
-            "Foxglove did not report {} as open within {seconds} seconds.",
+            "Foxglove did not report {} as open within {seconds} s.",
             file.name
         ),
-        None => format!("Foxglove was not ready within {seconds} seconds."),
+        None => format!("Foxglove was not ready within {seconds} s."),
     };
     AppError {
         failure: Failure::Timeout,
         message: format!("{message} Last result: {}", cause.message),
-        hints: cause.hints,
+        // The hint of a closed app is to run this command.
+        hints: if cause.failure == Failure::NotRunning {
+            Vec::new()
+        } else {
+            cause.hints
+        },
     }
 }
 

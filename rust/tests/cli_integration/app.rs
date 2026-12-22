@@ -28,6 +28,7 @@ fn tools() -> Value {
             "items": { "type": "array" },
         }), Value::Null),
         { "name": "client__get_skills", "description": "List skills.", "inputSchema": { "type": "object", "properties": {} } },
+        { "name": "client__broken", "inputSchema": "text" },
         tool("client__capture_view", tab.clone(), json!({ "kind": "image", "description": "Save the PNG." })),
         tool("client__get_script", tab.clone(), json!({ "kind": "json", "path": "sourceCode" })),
         tool("client__get_layout", tab.clone(), json!({ "kind": "json", "path": "layoutData" })),
@@ -296,6 +297,8 @@ fn tools_are_listed_and_described_as_the_app_sends_them() {
     ));
     assert_eq!(schema["inputSchema"]["properties"], json!({}));
     assert_eq!(schema["output"]["kind"], "image");
+    let broken = stdout_json(&app(&workspace, &["tool", "broken", "--help", "--json"]));
+    assert_eq!(broken["inputSchema"], "text");
 }
 
 #[test]
@@ -332,12 +335,14 @@ fn a_bad_reply_is_a_clear_error() {
     let denied = json!({ "jsonrpc": "2.0", "id": 3, "error": {
         "code": -32001, "message": "denied", "data": { "error": "APP_NOT_ALLOWED", "message": "Not in this plan." }
     }});
+    let no_error = json!({ "jsonrpc": "2.0", "id": 3, "result": { "content": [{ "type": "text", "text": "{}" }] } });
     let no_text = json!({ "jsonrpc": "2.0", "id": 3, "result": { "content": [] } });
     let answers = [
         (denied.to_string(), 4, "APP_NOT_ALLOWED: Not in this plan."),
         ("not JSON".to_owned(), 1, "cannot read"),
         ("{\"jsonrpc\":\"2.0\",\"id\":3}".to_owned(), 1, "no result"),
         (no_text.to_string(), 1, "no text block"),
+        (no_error.to_string(), 1, "not valid"),
         (String::new(), 1, "The call may have run"),
     ];
     for (line, code, text) in answers {
@@ -419,6 +424,7 @@ fn output_saves_the_file_that_each_tool_makes() {
     for (tool, file, text) in [
         ("echo", "s.ts", "already exists"),
         ("echo", "missing/e.json", "does not exist"),
+        ("echo", "missing/", "not a file name"),
         ("future", "f.bin", "Update the Foxglove CLI"),
     ] {
         let output = app(&workspace, &["tool", tool, "--output", file]);
@@ -800,9 +806,49 @@ mod start {
         let output = app(&workspace, &["open", "drive.mcap"]);
         assert_failure(&output, 3, &["not allowed"]);
         assert!(started(&workspace), "the file still opens");
+    }
 
-        install(&workspace, &descriptor("closed"), &descriptor("disabled"));
-        assert_failure(&app(&workspace, &["open"]), 3, &["not allowed"]);
+    #[test]
+    #[ignore = "requires local sockets"]
+    fn an_app_that_crashed_is_started_and_installs_an_extension() {
+        let workspace = Workspace::new();
+        let fake = FakeApp::start_without_descriptor(&workspace, tools(), |_, _| {
+            Answer::ok(status(&json!([tab("a")])))
+        });
+        fs::write(workspace.0.join("panel.foxe"), "").unwrap();
+        // The crashed app left a socket path that nothing listens on.
+        install(
+            &workspace,
+            &listening(&workspace, "/no/such/app.sock"),
+            &listening(&workspace, &fake.endpoint),
+        );
+        let output = app(&workspace, &["open", "panel.foxe"]);
+        assert_eq!(stdout_json(&output)["tabId"], "a");
+        assert!(read(&workspace, "args").ends_with("/panel.foxe"));
+    }
+
+    #[test]
+    #[ignore = "requires local sockets"]
+    fn a_result_that_cannot_change_ends_the_wait() {
+        let workspace = Workspace::new();
+        let fake = FakeApp::start_without_descriptor(&workspace, tools(), |_, _| {
+            Answer::error("APP_NOT_ALLOWED")
+        });
+        for (after, code, text) in [
+            (listening(&workspace, &fake.endpoint), 4, "APP_NOT_ALLOWED"),
+            (descriptor("disabled"), 3, "not allowed"),
+            (json!({ "schemaVersion": 2 }), 3, "Update the Foxglove CLI"),
+        ] {
+            install(&workspace, &descriptor("closed"), &after);
+            // The harness stops the command before this timeout.
+            let output = app(&workspace, &["open", "--timeout", "3600"]);
+            assert_failure(&output, code, &[text]);
+        }
+
+        install(&workspace, &descriptor("closed"), &descriptor("closed"));
+        let output = app(&workspace, &["open", "--timeout", "1"]);
+        assert_failure(&output, 6, &["not ready within 1 s", "not running"]);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("Hint"));
     }
 
     #[test]

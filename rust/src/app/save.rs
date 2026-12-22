@@ -56,6 +56,16 @@ pub(super) fn check_target(path: &Path) -> Result<(), AppError> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(write_error(path, &io::ErrorKind::AlreadyExists.into()));
     }
+    if path
+        .as_os_str()
+        .to_string_lossy()
+        .ends_with(std::path::is_separator)
+    {
+        return Err(AppError::other(format!(
+            "{} is not a file name.",
+            path.display()
+        )));
+    }
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

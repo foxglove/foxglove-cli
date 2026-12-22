@@ -148,7 +148,15 @@ impl Client {
         arguments: &Map<String, Value>,
     ) -> Result<ToolReply, AppError> {
         let params = json!({ "name": name, "arguments": arguments });
-        let result = self.request("tools/call", &params).await?;
+        let result =
+            self.request("tools/call", &params)
+                .await
+                .map_err(|error| match error.failure {
+                    Failure::ConnectionLost | Failure::Timeout => {
+                        error.with_hint("The call may have run.")
+                    }
+                    _ => error,
+                })?;
         parse_call_result(result)
     }
 
@@ -244,6 +252,11 @@ fn parse_call_result(result: Value) -> Result<ToolReply, AppError> {
     let envelope: Envelope =
         serde_json::from_str(&text).map_err(|error| malformed("tool", &error))?;
     if !envelope.ok {
+        if envelope.error.is_empty() {
+            return Err(AppError::other(
+                "Foxglove sent a tool result that is not valid.".to_owned(),
+            ));
+        }
         return Err(AppError::tool(
             envelope.error,
             &envelope.message,
@@ -277,9 +290,10 @@ fn malformed(what: &str, error: &serde_json::Error) -> AppError {
 }
 
 fn connection_lost(error: &io::Error) -> AppError {
-    AppError::other(format!(
-        "The connection to Foxglove closed before the reply ({error}). The call may have run."
-    ))
+    AppError::new(
+        Failure::ConnectionLost,
+        format!("The connection to Foxglove closed before the reply: {error}"),
+    )
 }
 
 fn connect_error(error: &io::Error) -> AppError {

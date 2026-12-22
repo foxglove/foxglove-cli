@@ -85,8 +85,9 @@ impl Record for ToolSummary<'_> {
 }
 
 pub(super) async fn run(args: &AppToolArgs, stdin: &mut dyn BufRead) -> Result<Outcome, AppError> {
-    // Read stdin before the Ctrl+C listener starts, because the listener cannot stop a read.
+    // Read files and stdin before the Ctrl+C listener starts, because it cannot stop a read.
     let arguments = input::read_input(args.input.as_deref(), stdin)?;
+    let fields = input::read_fields(&args.field)?;
     let cancellation = ctrl_c_cancellation_token();
     or_interrupted(&cancellation, async {
         let mut client = connect(REQUEST_TIMEOUT, None).await?;
@@ -96,7 +97,16 @@ pub(super) async fn run(args: &AppToolArgs, stdin: &mut dyn BufRead) -> Result<O
             Some(name) if args.help => describe(find_tool(&tools, name)?, args.json),
             Some(name) => {
                 let tool = find_tool(&tools, name)?;
-                call(&mut client, &tools, tool, arguments, args, &cancellation).await
+                call(
+                    &mut client,
+                    &tools,
+                    tool,
+                    arguments,
+                    fields,
+                    args,
+                    &cancellation,
+                )
+                .await
             }
         }
     })
@@ -119,10 +129,11 @@ async fn call(
     tools: &[Tool],
     tool: &Tool,
     mut arguments: Map<String, Value>,
+    fields: Vec<(&str, String)>,
     args: &AppToolArgs,
     cancellation: &CancellationToken,
 ) -> Result<Outcome, AppError> {
-    input::add_fields(tool, &mut arguments, &args.field, args.tab.as_deref())?;
+    input::add_fields(tool, &mut arguments, fields, args.tab.as_deref())?;
     let save = plan_save(tools, tool, args.output.as_deref())?;
     let reply = client.call_tool(&tool.name, &arguments).await?;
     let mut notes = hint_lines(&reply.hints).collect::<Vec<_>>();
@@ -431,7 +442,7 @@ fn describe(tool: &Tool, as_json: bool) -> Result<Outcome, AppError> {
     let output = &tool.meta[CLI_META_KEY]["output"];
     if as_json {
         let mut schema = tool.input_schema.clone();
-        if let Some(properties) = schema["properties"].as_object_mut() {
+        if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
             properties.remove(TAB_FIELD);
         }
         let mut description = json!({

@@ -118,6 +118,8 @@ enum Failure {
     Tool(String),
     /// The app could not read the file that `app open` gave it.
     OpenFailed,
+    /// The connection closed before the reply.
+    ConnectionLost,
     Timeout,
     Interrupted,
     Other,
@@ -172,7 +174,7 @@ impl AppError {
             },
             Failure::Timeout => 6,
             Failure::Interrupted => 130,
-            Failure::OpenFailed | Failure::Other => 1,
+            Failure::OpenFailed | Failure::ConnectionLost | Failure::Other => 1,
         }
     }
 

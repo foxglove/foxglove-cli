@@ -38,32 +38,40 @@ pub(super) fn read_input(
     Ok(arguments)
 }
 
+/// Read the text of each `--field` value: the value itself, or the content of `@file`.
+pub(super) fn read_fields(fields: &[(String, String)]) -> Result<Vec<(&str, String)>, AppError> {
+    fields
+        .iter()
+        .map(|(name, value)| {
+            let text = match value.strip_prefix('@') {
+                Some(literal) if literal.starts_with('@') => literal.to_owned(),
+                Some(path) => read_file(path)?,
+                None => value.clone(),
+            };
+            Ok((name.as_str(), text))
+        })
+        .collect()
+}
+
 /// Add each `--field` and the `--tab` value to `arguments`.
 pub(super) fn add_fields(
     tool: &Tool,
     arguments: &mut Map<String, Value>,
-    fields: &[(String, String)],
+    fields: Vec<(&str, String)>,
     tab: Option<&str>,
 ) -> Result<(), AppError> {
     let properties = properties(tool);
-    for (name, value) in fields {
+    for (name, text) in fields {
         if name == TAB_FIELD {
             return Err(use_tab_option());
         }
         let schema = properties
             .and_then(|properties| properties.get(name))
             .ok_or_else(|| unknown_field(tool, name))?;
-        let value = if let Some(literal) = value.strip_prefix("@@") {
-            convert(schema, format!("@{literal}"))
-        } else if let Some(path) = value.strip_prefix('@') {
-            convert(schema, read_file(path)?)
-        } else {
-            convert(schema, value.clone())
-        };
-        let value = value.map_err(|expected| {
+        let value = convert(schema, text).map_err(|expected| {
             AppError::other(format!("--field {name}: the value must be {expected}"))
         })?;
-        arguments.insert(name.clone(), value);
+        arguments.insert(name.to_owned(), value);
     }
     if let Some(tab) = tab {
         if !properties.is_some_and(|properties| properties.contains_key(TAB_FIELD)) {
