@@ -99,9 +99,9 @@ pub(super) struct Client {
 }
 
 impl Client {
-    /// Connect to the app that runs as `pid` and complete the MCP handshake. Each request ends after `request_timeout`, or at
-    /// `deadline` if that is earlier. Do not use the client after a timeout, because part of a
-    /// reply can be lost.
+    /// Connect to the app that runs as `pid` and complete the MCP handshake. Each request ends
+    /// after `request_timeout`, or at `deadline` if that is earlier. Do not use the client after a
+    /// timeout, because part of a reply can be lost.
     pub(super) async fn connect(
         endpoint: &str,
         pid: u32,
@@ -148,15 +148,7 @@ impl Client {
         arguments: &Map<String, Value>,
     ) -> Result<ToolReply, AppError> {
         let params = json!({ "name": name, "arguments": arguments });
-        let result =
-            self.request("tools/call", &params)
-                .await
-                .map_err(|error| match error.failure {
-                    Failure::ConnectionLost | Failure::Timeout => {
-                        error.with_hint("The call may have run.")
-                    }
-                    _ => error,
-                })?;
+        let result = self.request("tools/call", &params).await?;
         parse_call_result(result)
     }
 

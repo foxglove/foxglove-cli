@@ -9,12 +9,11 @@ use super::descriptor::Descriptor;
 use super::{AppError, Failure};
 
 /// Agents that run in an editor extension can pass these on. With the first, the app starts as
-/// plain Node.js. With the others, the app takes itself for a Snap or Flatpak build and opens no
-/// socket.
+/// plain Node.js. With the others, the app acts as a Snap or Flatpak build, which opens no socket.
 const REMOVED_VARIABLES: [&str; 3] = ["ELECTRON_RUN_AS_NODE", "SNAP", "FLATPAK_ID"];
 
-/// Start the app, which opens `file` in a new tab. An app that is already running does this
-/// instead of a second one.
+/// Start the app, which opens `file` in a new tab. If the app already runs, that app opens the
+/// file.
 #[cfg_attr(
     not(any(windows, target_os = "macos")),
     allow(clippy::unused_async, unused_variables)

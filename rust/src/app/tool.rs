@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Tool, ToolReply, REQUEST_TIMEOUT};
 use super::input::{self, TAB_FIELD};
-use super::{connect, hint_lines, json_outcome, or_interrupted, save, AppError};
+use super::{connect, hint_lines, json_outcome, or_interrupted, save, AppError, Failure};
 use crate::api::ctrl_c_cancellation_token;
 use crate::cli::AppToolArgs;
 use crate::output::{escape_terminal_text, Format};
@@ -135,7 +135,13 @@ async fn call(
 ) -> Result<Outcome, AppError> {
     input::add_fields(tool, &mut arguments, fields, args.tab.as_deref())?;
     let save = plan_save(tools, tool, args.output.as_deref())?;
-    let reply = client.call_tool(&tool.name, &arguments).await?;
+    let reply = client
+        .call_tool(&tool.name, &arguments)
+        .await
+        .map_err(|error| match error.failure {
+            Failure::ConnectionLost | Failure::Timeout => error.with_hint("The call may have run."),
+            _ => error,
+        })?;
     let mut notes = hint_lines(&reply.hints).collect::<Vec<_>>();
     let data = match save {
         Save::Nothing => reply.data,

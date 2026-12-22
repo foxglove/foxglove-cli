@@ -59,8 +59,8 @@ impl OpenFile {
         })
     }
 
-    /// Whether the app opens the file as a data source. It installs an extension in the current
-    /// tab.
+    /// Whether the app opens the file as a data source in a new tab. An extension installs in the
+    /// current tab.
     fn is_recording(&self) -> bool {
         !self
             .path
