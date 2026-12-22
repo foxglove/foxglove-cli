@@ -1,6 +1,6 @@
 //! Event commands.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::BufRead;
 use std::path::Path;
 
@@ -284,6 +284,8 @@ fn event_endpoint(id: &str) -> String {
     format!("/v1/events/{}", encode_path_segment(id))
 }
 
+const MAX_EVENT_BATCH_OPERATIONS: usize = 50;
+
 fn parse_batch(raw: &[u8], default_project: &str) -> Result<Value, String> {
     let mut batch: Value = serde_json::from_slice(raw)
         .map_err(|error| format!("Invalid event batch JSON: {error}"))?;
@@ -296,16 +298,39 @@ fn parse_batch(raw: &[u8], default_project: &str) -> Result<Value, String> {
         return Err("An event batch requires a nonempty projectId".to_owned());
     }
     let mut count = 0;
+    let mut ids = HashMap::new();
     for group in ["create", "update", "delete"] {
-        if let Some(items) = batch.get(group) {
-            count += items
-                .as_array()
-                .ok_or_else(|| format!("{group} must be an array"))?
-                .len();
+        let Some(items) = batch.get(group) else {
+            continue;
+        };
+        let items = items
+            .as_array()
+            .ok_or_else(|| format!("{group} must be an array"))?;
+        count += items.len();
+        if count > MAX_EVENT_BATCH_OPERATIONS {
+            return Err(format!(
+                "An event batch can contain at most {MAX_EVENT_BATCH_OPERATIONS} operations"
+            ));
+        }
+        if group == "create" {
+            continue;
+        }
+        for (index, item) in items.iter().enumerate() {
+            let position = index + 1;
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| format!("{group} item {position} needs a nonempty event ID"))?;
+            if let Some((first_group, first_position)) = ids.insert(id, (group, position)) {
+                return Err(format!(
+                    "{first_group} item {first_position} and {group} item {position} have the same event ID"
+                ));
+            }
         }
     }
-    if !(1..=50).contains(&count) {
-        return Err("An event batch must contain 1 to 50 operations".to_owned());
+    if count == 0 {
+        return Err("An event batch must contain at least one operation".to_owned());
     }
     Ok(batch)
 }
@@ -465,12 +490,17 @@ mod tests {
     use crate::cli::{EventAddArgs, EventEditArgs, EventTarget};
 
     #[test]
-    fn event_batch_checks_the_project_and_combined_limit() {
+    fn event_batch_checks_project_event_ids_and_combined_limit() {
         for invalid in [
             "{",
             r#"{"delete":[{"id":"evt_1"}]}"#,
             r#"{"projectId":"prj_1","create":[]}"#,
             r#"{"projectId":"prj_1","update":{}}"#,
+            r#"{"projectId":"prj_1","update":[{}]}"#,
+            r#"{"projectId":"prj_1","delete":[{"id":" "}]}"#,
+            r#"{"projectId":"prj_1","update":[{"id":"evt_1"},{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","delete":[{"id":"evt_1"},{"id":"evt_1"}]}"#,
+            r#"{"projectId":"prj_1","update":[{"id":"evt_1"}],"delete":[{"id":"evt_1"}]}"#,
         ] {
             assert!(parse_batch(invalid.as_bytes(), "").is_err());
         }
