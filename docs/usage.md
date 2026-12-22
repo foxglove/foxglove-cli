@@ -935,6 +935,20 @@ $ foxglove automations runs list --project-id prj_123 --automation-id auto_123 -
 $ foxglove automations runs get run_123 --format json
 ```
 
+Filter independently with `--execution` and `--result`. Both accept comma-separated
+or repeated values. Runs without a result never match `--result`.
+
+Use `--summary-search` for a case-insensitive literal substring of saved summaries.
+Use `--response-mode summary` to count matching stored runs across pages. Both options
+require `--created-after` and `--created-before` at most 31 days apart.
+Summary JSON also includes counts by UTC day, execution, and result.
+
+```sh
+foxglove automations runs list --project-id prj_123 --execution finished \
+  --result needs_review,failed --summary-search "wheel slip" \
+  --created-after 2026-01-01 --created-before 2026-01-08 --response-mode summary
+```
+
 A run's `status` stays `pending`, `running`, `succeeded`, or `failed`. Run output
 also shows `execution`, whether Foxglove ran the automation to the end
 (`pending`, `running`, `finished`, `error`, or `blocked`), and `result`, what the

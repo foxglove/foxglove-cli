@@ -10,8 +10,7 @@ use crate::cli::{
 };
 use crate::output::Format;
 use crate::records::{
-    format_output, format_record, is_zero, parse_timestamp, warn_if_truncated, Record,
-    DEFAULT_LIST_LIMIT,
+    format_output, format_record, parse_timestamp, warn_if_truncated, Record, DEFAULT_LIST_LIMIT,
 };
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -231,6 +230,32 @@ impl Record for AutomationRunDetail {
 #[derive(Deserialize)]
 struct AutomationRunListResponse {
     runs: Vec<AutomationRunSummary>,
+    summary: Option<RunListSummary>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct RunListSummary {
+    total: u64,
+    buckets: Vec<RunSummaryBucket>,
+    coverage: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct RunSummaryBucket {
+    day: String,
+    execution: String,
+    result: Option<String>,
+    count: u64,
+}
+
+impl Record for RunListSummary {
+    fn headers() -> &'static [&'static str] {
+        &["Total", "Coverage"]
+    }
+
+    fn fields(&self) -> Vec<String> {
+        vec![self.total.to_string(), self.coverage.clone()]
+    }
 }
 
 fn run_not_found(id: &str) -> Outcome {
@@ -301,6 +326,14 @@ struct RunListQuery<'a> {
     #[serde(skip_serializing_if = "String::is_empty")]
     status: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    execution: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    result: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary_search: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_mode: Option<&'a str>,
+    #[serde(skip_serializing_if = "String::is_empty")]
     created_after: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     created_before: String,
@@ -310,17 +343,23 @@ struct RunListQuery<'a> {
     sort_order: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     owner_member_id: Option<&'a str>,
-    limit: i64,
-    #[serde(skip_serializing_if = "is_zero")]
-    offset: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset: Option<i64>,
 }
 
 impl<'a> RunListQuery<'a> {
     fn new(args: &'a AutomationRunListArgs, project_id: String) -> Result<Self, String> {
+        let listing = args.response_mode.is_none();
         Ok(Self {
             project_id,
             automation_id: args.automation_id.join(","),
             status: args.status.join(","),
+            execution: args.execution.join(","),
+            result: args.result.join(","),
+            summary_search: args.summary_search.as_deref(),
+            response_mode: args.response_mode.as_deref(),
             created_after: parse_timestamp(
                 args.created_after.as_deref().unwrap_or_default(),
                 "created-after",
@@ -332,8 +371,8 @@ impl<'a> RunListQuery<'a> {
             sort_by: args.sort_by.as_deref(),
             sort_order: args.sort_order.as_deref(),
             owner_member_id: args.owner_member_id.as_deref(),
-            limit: args.limit.unwrap_or(DEFAULT_LIST_LIMIT),
-            offset: args.offset.unwrap_or_default(),
+            limit: listing.then(|| args.limit.unwrap_or(DEFAULT_LIST_LIMIT)),
+            offset: args.offset.filter(|&offset| listing && offset != 0),
         })
     }
 }
@@ -357,11 +396,17 @@ pub(crate) async fn list_runs(
         .get::<_, AutomationRunListResponse>("/v1/automations/runs", &query)
         .await
     {
-        Ok(response) => warn_if_truncated(
-            format_output(&response.runs, format),
-            response.runs.len(),
-            query.limit,
-        ),
+        Ok(response) => match query.limit {
+            Some(limit) => warn_if_truncated(
+                format_output(&response.runs, format),
+                response.runs.len(),
+                limit,
+            ),
+            None => match response.summary {
+                Some(summary) => format_record(&summary, format),
+                None => Outcome::failure("Automation run response is missing its summary\n"),
+            },
+        },
         Err(error) => Outcome::failure(format!("Failed to list automation runs: {error}\n")),
     }
 }
