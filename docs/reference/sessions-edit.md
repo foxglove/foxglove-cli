@@ -7,7 +7,7 @@
 ```text
 Change a session's key, custom properties, or recordings
 
-Usage: foxglove sessions edit [OPTIONS] <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>|--add-recording <ID>|--remove-recording <ID>> <SESSION_ID_OR_KEY>
+Usage: foxglove sessions edit [OPTIONS] <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>|--add-recording-id <ID>|--remove-recording-id <ID>> <SESSION_ID_OR_KEY>
 
 Arguments:
   <SESSION_ID_OR_KEY>
@@ -40,10 +40,10 @@ Options:
       --remove-property <REMOVE_PROPERTY>
           Remove a property assignment; repeat for more keys
 
-      --add-recording <ID>
+      --add-recording-id <ID>
           Recording ID to add to the session; repeat for more
 
-      --remove-recording <ID>
+      --remove-recording-id <ID>
           Recording ID to remove from the session; repeat for more
 
   -h, --help

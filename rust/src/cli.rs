@@ -3018,7 +3018,7 @@ pub(crate) struct SessionManifestDeleteArgs {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("change").args(["key", "remove_key", "property", "remove_property", "add_recording", "remove_recording"]).required(true).multiple(true)))]
+#[command(group(ArgGroup::new("change").args(["key", "remove_key", "property", "remove_property", "add_recording_id", "remove_recording_id"]).required(true).multiple(true)))]
 pub(crate) struct SessionEditArgs {
     #[arg(long, help = PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]
     pub(crate) project_id: Option<String>,
@@ -3039,9 +3039,9 @@ pub(crate) struct SessionEditArgs {
     #[arg(long, help = REMOVE_PROPERTY_HELP, action = clap::ArgAction::Append, value_parser = parse_non_blank)]
     pub(crate) remove_property: Vec<String>,
     #[arg(long, value_name = "ID", help = "Recording ID to add to the session; repeat for more", allow_hyphen_values = true, value_parser = parse_id)]
-    pub(crate) add_recording: Vec<String>,
+    pub(crate) add_recording_id: Vec<String>,
     #[arg(long, value_name = "ID", help = "Recording ID to remove from the session; repeat for more", allow_hyphen_values = true, value_parser = parse_id)]
-    pub(crate) remove_recording: Vec<String>,
+    pub(crate) remove_recording_id: Vec<String>,
 }
 
 #[derive(Debug, Args)]

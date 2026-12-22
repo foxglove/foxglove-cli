@@ -653,6 +653,15 @@ pub(crate) async fn delete_session(runtime: &Runtime, args: &SessionLookupArgs) 
 
 fn session_patch(args: &SessionEditArgs) -> Result<PatchSessionRequest, String> {
     check_property_edits(&args.property, &args.remove_property)?;
+    if let Some(id) = args
+        .add_recording_id
+        .iter()
+        .find(|id| args.remove_recording_id.contains(id))
+    {
+        return Err(format!(
+            "cannot add and remove recording {id} in the same edit"
+        ));
+    }
     Ok(PatchSessionRequest {
         key: if args.remove_key {
             Some(Value::Null)
@@ -660,8 +669,8 @@ fn session_patch(args: &SessionEditArgs) -> Result<PatchSessionRequest, String> 
             args.key.clone().map(Value::String)
         },
         properties: None,
-        add_recording_ids: args.add_recording.clone(),
-        remove_recording_ids: args.remove_recording.clone(),
+        add_recording_ids: args.add_recording_id.clone(),
+        remove_recording_ids: args.remove_recording_id.clone(),
     })
 }
 
@@ -839,8 +848,8 @@ mod tests {
                 remove_key,
                 property: property.iter().map(|&pair| pair.to_owned()).collect(),
                 remove_property: remove.iter().map(|&key| key.to_owned()).collect(),
-                add_recording: Vec::new(),
-                remove_recording: Vec::new(),
+                add_recording_id: Vec::new(),
+                remove_recording_id: Vec::new(),
             };
             session_patch(&args).map(|patch| serde_json::to_value(patch).unwrap())
         };

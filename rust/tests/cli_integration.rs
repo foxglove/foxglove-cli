@@ -2283,11 +2283,11 @@ fn session_edit_sends_only_requested_changes() {
             "laps:4",
             "--remove-property",
             "driver",
-            "--add-recording",
+            "--add-recording-id",
             "rec_one",
-            "--add-recording",
+            "--add-recording-id",
             "rec_two",
-            "--remove-recording",
+            "--remove-recording-id",
             "rec_three",
         ],
     );
@@ -2414,12 +2414,12 @@ fn session_commands_report_the_api_reason_when_forbidden() {
 }
 
 #[test]
-fn session_edit_requires_a_change_and_one_key_change() {
+fn session_edit_rejects_missing_and_conflicting_changes() {
     let workspace = Workspace::new();
     for (flags, expected) in [
         (
             vec![],
-            "error: the following required arguments were not provided:\n  <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>|--add-recording <ID>|--remove-recording <ID>>\n",
+            "error: the following required arguments were not provided:\n  <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>|--add-recording-id <ID>|--remove-recording-id <ID>>\n",
         ),
         (
             vec!["--key", ""],
@@ -2432,6 +2432,15 @@ fn session_edit_requires_a_change_and_one_key_change() {
         (
             vec!["--key", "new-key", "--remove-key"],
             "error: the argument '--key <KEY>' cannot be used with '--remove-key'\n",
+        ),
+        (
+            vec![
+                "--add-recording-id",
+                "rec_one",
+                "--remove-recording-id",
+                "rec_one",
+            ],
+            "cannot add and remove recording rec_one in the same edit\n",
         ),
     ] {
         let output = Process::spawn(
