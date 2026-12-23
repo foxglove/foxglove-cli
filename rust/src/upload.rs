@@ -64,8 +64,12 @@ pub(crate) async fn upload_file(runtime: &Runtime, args: &UploadArgs) -> Outcome
     .await;
     match result {
         Ok(request_id) => Outcome::notice(format!(
-            "Uploaded {} (upload request ID: {request_id})\n",
-            args.file
+            "Uploaded {}{} (upload request ID: {request_id})\n",
+            args.file,
+            args.filename
+                .as_ref()
+                .map(|name| format!(" as {name}"))
+                .unwrap_or_default()
         )),
         Err(error) if error.is_cancelled() => Outcome {
             exit_code: 130,

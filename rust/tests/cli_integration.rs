@@ -7068,10 +7068,12 @@ fn upload_reports_the_request_id() {
         let output = run(&workspace, &server, &args);
         assert_success(&output);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.ends_with("\nUploaded fixture.mcap (upload request ID: req_fixture)\n"),
-            "{stderr}"
-        );
+        let expected = if filename.is_some() {
+            "\nUploaded fixture.mcap as remote.mcap (upload request ID: req_fixture)\n"
+        } else {
+            "\nUploaded fixture.mcap (upload request ID: req_fixture)\n"
+        };
+        assert!(stderr.ends_with(expected), "{stderr}");
         let requests = server.finish();
         assert_eq!(
             json_body(&requests[0]),
