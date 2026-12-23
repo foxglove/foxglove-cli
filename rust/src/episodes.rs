@@ -16,8 +16,8 @@ use crate::cli::{
 use crate::custom_properties::properties;
 use crate::output::Format;
 use crate::records::{
-    format_list_output, format_record, parse_timestamp, warn_if_has_next_cursor, NextCursor,
-    ProjectFallback, Record, DEFAULT_LIST_LIMIT,
+    format_list_output, format_output, format_record, parse_timestamp, warn_if_has_next_cursor,
+    NextCursor, ProjectFallback, Record, DEFAULT_LIST_LIMIT,
 };
 use crate::runtime::Runtime;
 use crate::Outcome;
@@ -295,7 +295,7 @@ pub(crate) async fn get_episode(
 #[serde(rename_all = "camelCase")]
 struct CreateEpisodesRequest {
     project_id: String,
-    episodes: Vec<EpisodeInput>,
+    episodes: Vec<Value>,
 }
 
 #[derive(Serialize)]
@@ -303,14 +303,20 @@ struct CreateEpisodesRequest {
 struct EpisodeInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     event_id: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    recordings: Vec<String>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    start_time: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    end_time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recordings: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     properties: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EpisodeInputFile {
+    episodes: Vec<Value>,
 }
 
 #[derive(Deserialize)]
@@ -319,24 +325,63 @@ struct CreateEpisodesResponse {
     episodes: Vec<CreatedEpisode>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct CreatedEpisode {
     id: String,
     created: bool,
 }
 
-fn episode_input(args: &EpisodeAddArgs) -> Result<EpisodeInput, String> {
-    let start_time = parse_timestamp(args.start.as_deref().unwrap_or_default(), "start")?;
-    let end_time = parse_timestamp(args.end.as_deref().unwrap_or_default(), "end")?;
-    if start_time.is_empty() != end_time.is_empty() {
-        return Err("both --start and --end must be specified, or neither".to_owned());
+impl Record for CreatedEpisode {
+    fn headers() -> &'static [&'static str] {
+        &["ID", "Created"]
     }
+
+    fn fields(&self) -> Vec<String> {
+        vec![self.id.clone(), self.created.to_string()]
+    }
+}
+
+fn episode_input(args: &EpisodeAddArgs) -> Result<EpisodeInput, String> {
+    let (start_time, end_time) = parse_time_range(args.start.as_deref(), args.end.as_deref())?;
     Ok(EpisodeInput {
         event_id: args.event_id.clone(),
-        recordings: args.recording_id.clone(),
-        start_time,
-        end_time,
+        recordings: (!args.recording_id.is_empty()).then(|| args.recording_id.clone()),
+        start_time: (!start_time.is_empty()).then_some(start_time),
+        end_time: (!end_time.is_empty()).then_some(end_time),
         properties: None,
+    })
+}
+
+async fn create_episodes_request(
+    runtime: &Runtime,
+    args: &EpisodeAddArgs,
+) -> Result<CreateEpisodesRequest, String> {
+    let project_id = args.project_id.clone().or_project(&runtime.project_id);
+    let require_project = || {
+        if project_id.is_empty() {
+            return Err("--project-id is required when creating an episode".to_owned());
+        }
+        Ok(())
+    };
+    let episodes = if let Some(file) = &args.file {
+        require_project()?;
+        let raw = tokio::fs::read(file)
+            .await
+            .map_err(|error| format!("Failed to read {}: {error}", file.display()))?;
+        let batch: EpisodeInputFile = serde_json::from_slice(&raw)
+            .map_err(|error| format!("Invalid episode JSON: {error}"))?;
+        batch.episodes
+    } else {
+        let mut episode = episode_input(args)?;
+        require_project()?;
+        episode.properties = properties(runtime, "episode", &args.property)
+            .await
+            .map_err(|error| format!("Failed to create episode: {error}"))?;
+        vec![serde_json::json!(episode)]
+    };
+    Ok(CreateEpisodesRequest {
+        project_id,
+        episodes,
     })
 }
 
@@ -346,27 +391,25 @@ pub(crate) async fn add_episode(runtime: &Runtime, args: &EpisodeAddArgs) -> Out
             "--metadata is no longer supported; set episode custom properties with --property\n",
         );
     }
-    let mut episode = match episode_input(args) {
-        Ok(episode) => episode,
+    let request = match create_episodes_request(runtime, args).await {
+        Ok(request) => request,
         Err(error) => return Outcome::failure(format!("{error}\n")),
-    };
-    let project_id = args.project_id.clone().or_project(&runtime.project_id);
-    if project_id.is_empty() {
-        return Outcome::failure("--project-id is required when creating an episode\n");
-    }
-    episode.properties = match properties(runtime, "episode", &args.property).await {
-        Ok(properties) => properties,
-        Err(error) => return Outcome::failure(format!("Failed to create episode: {error}\n")),
-    };
-    let request = CreateEpisodesRequest {
-        project_id,
-        episodes: vec![episode],
     };
     match runtime
         .client
         .post::<_, CreateEpisodesResponse>("/v1/episodes", &request)
         .await
     {
+        Ok(response) if args.file.is_some() => {
+            if response.episodes.len() != request.episodes.len() {
+                return Outcome::failure(format!(
+                    "Failed to create episodes: the API returned {} results for {} inputs\n",
+                    response.episodes.len(),
+                    request.episodes.len()
+                ));
+            }
+            format_output(&response.episodes, args.format.unwrap_or(Format::Table))
+        }
         Ok(response) => match response.episodes.first() {
             Some(episode) if episode.created => {
                 Outcome::notice(format!("Episode created: {}\n", episode.id))
@@ -490,6 +533,8 @@ mod tests {
         let args = EpisodeAddArgs {
             end: Some("2024-01-02T03:04:05.000000001Z".to_owned()),
             event_id: None,
+            file: None,
+            format: None,
             project_id: None,
             recording_id: vec!["rec_one".to_owned()],
             start: Some("2024-01-02T03:04:05.000000001Z".to_owned()),
@@ -497,8 +542,14 @@ mod tests {
             metadata: None,
         };
         let input = episode_input(&args).unwrap();
-        assert_eq!(input.start_time, "2024-01-02T03:04:05.000000001Z");
-        assert_eq!(input.end_time, "2024-01-02T03:04:05.000000001Z");
+        assert_eq!(
+            input.start_time.as_deref(),
+            Some("2024-01-02T03:04:05.000000001Z")
+        );
+        assert_eq!(
+            input.end_time.as_deref(),
+            Some("2024-01-02T03:04:05.000000001Z")
+        );
     }
 
     #[test]

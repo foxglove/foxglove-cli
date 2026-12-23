@@ -1853,7 +1853,8 @@ pub(crate) struct DeviceListArgs {
 #[derive(Debug, Subcommand)]
 enum EpisodesCommand {
     #[command(
-        about = "Create an episode, or get the existing one with matching window, recordings, and properties"
+        about = "Get or create one or more episodes",
+        long_about = "Create episodes or return existing ones with matching windows, recordings, and properties. Supply an event or recording IDs for one episode, or use --file for a batch."
     )]
     Add(EpisodeAddArgs),
     #[command(about = "Delete an episode")]
@@ -1871,7 +1872,7 @@ enum EpisodesCommand {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("source").args(["event_id", "recording_id"]).required(true)))]
+#[command(group(ArgGroup::new("source").args(["event_id", "recording_id", "file"]).required(true)))]
 pub(crate) struct EpisodeAddArgs {
     #[arg(
         long,
@@ -1887,9 +1888,18 @@ pub(crate) struct EpisodeAddArgs {
         conflicts_with_all = ["start", "end"]
     )]
     pub(crate) event_id: Option<String>,
+    #[arg(long, value_hint = ValueHint::FilePath, help = "JSON file with an episodes array of 1–2,000 entries", conflicts_with_all = ["start", "end", "property", "metadata"])]
+    pub(crate) file: Option<std::path::PathBuf>,
+    #[arg(
+        long,
+        value_enum,
+        requires = "file",
+        help = "Render file results in table (default), JSON, or CSV format"
+    )]
+    pub(crate) format: Option<Format>,
     #[arg(long, help = REQUIRED_PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]
     pub(crate) project_id: Option<String>,
-    #[arg(long, help = "Recording in the episode; repeat to add more (required unless --event-id is given)", allow_hyphen_values = true, action = clap::ArgAction::Append, value_parser = parse_id)]
+    #[arg(long, help = "Recording in the episode; repeat to add more", allow_hyphen_values = true, action = clap::ArgAction::Append, value_parser = parse_id)]
     pub(crate) recording_id: Vec<String>,
     #[arg(
         long,

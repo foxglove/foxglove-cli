@@ -587,6 +587,35 @@ $ foxglove episodes add --event-id evt_Tn4kWq8sLx2BvR6p
 Episode created: ep_Rz6pXk3mWq9TfLbN
 ```
 
+Create up to 2,000 episodes in the same project with one request. Put an
+`episodes` array in a JSON file and pass it to `episodes add --file`:
+
+```json
+{
+  "episodes": [
+    {"eventId": "evt_Tn4kWq8sLx2BvR6p"},
+    {
+      "recordings": ["rec_lwjzOMxryMmP3yXg"],
+      "startTime": "2026-04-19T13:22:44.000000001Z",
+      "endTime": "2026-04-19T13:23:14.000000001Z",
+      "properties": {"weather": "rain"}
+    }
+  ]
+}
+```
+
+```sh
+foxglove episodes add --project-id prj_123 --file episodes.json --format json
+```
+
+Each result reports its episode ID and whether this request created it, in file
+order. Each input uses either `eventId` or `recordings`. Recording inputs can
+include both `startTime` and `endTime` to set the window. File timestamps must
+use RFC 3339. Both input types can include `properties` with JSON values matching
+the configured property types.
+The API allows at most 100,000 recording memberships and 10,000 memberships
+resolved from events per request.
+
 List the episodes in one dataset. The same filters apply, plus `addedAt` sorting
 on when each episode joined the dataset:
 
