@@ -838,6 +838,8 @@ pub(crate) struct UploadArgs {
     pub(crate) device_id: Option<String>,
     #[arg(long, help = "Device name", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) device_name: Option<String>,
+    #[arg(long, help = "Uploaded filename (default: local file basename)", allow_hyphen_values = true, value_parser = parse_non_blank)]
+    pub(crate) filename: Option<String>,
     #[arg(long, help = "Recording key", allow_hyphen_values = true, value_parser = parse_non_blank)]
     pub(crate) key: Option<String>,
     #[arg(long, help = PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]

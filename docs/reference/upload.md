@@ -31,6 +31,9 @@ Options:
 
           [default: false]
 
+      --filename <FILENAME>
+          Uploaded filename (default: local file basename)
+
       --key <KEY>
           Recording key
 

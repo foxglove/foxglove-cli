@@ -7052,34 +7052,38 @@ fn upload_reports_the_request_id() {
     let workspace = Workspace::new();
     let data = recording(&[message(1, 1, vec![1])]);
     fs::write(workspace.0.join("fixture.mcap"), &data).unwrap();
-    let server = Server::new(vec![
-        Reply::json(
-            "POST",
-            "/v1/data/upload",
-            r#"{"link":"{BASE_URL}/storage/fixture","requestId":"req_fixture"}"#,
-        ),
-        Reply::json("PUT", "/storage/fixture", ""),
-    ]);
-    let output = run(
-        &workspace,
-        &server,
-        &["upload", "--device-id", "dev_fixture", "fixture.mcap"],
-    );
-    assert_success(&output);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.ends_with("\nUploaded fixture.mcap (upload request ID: req_fixture)\n"),
-        "{stderr}"
-    );
-    let requests = server.finish();
-    assert_eq!(
-        json_body(&requests[0]),
-        serde_json::json!({
-            "filename": "fixture.mcap",
-            "deviceId": "dev_fixture",
-        })
-    );
-    assert!(requests[1].ends_with(&*String::from_utf8_lossy(&data)));
+    for filename in [None, Some("remote.mcap")] {
+        let server = Server::new(vec![
+            Reply::json(
+                "POST",
+                "/v1/data/upload",
+                r#"{"link":"{BASE_URL}/storage/fixture","requestId":"req_fixture"}"#,
+            ),
+            Reply::json("PUT", "/storage/fixture", ""),
+        ]);
+        let mut args = vec!["upload", "--device-id", "dev_fixture", "fixture.mcap"];
+        if let Some(filename) = filename {
+            args.extend(["--filename", filename]);
+        }
+        let output = run(&workspace, &server, &args);
+        assert_success(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let expected = if filename.is_some() {
+            "\nUploaded fixture.mcap as remote.mcap (upload request ID: req_fixture)\n"
+        } else {
+            "\nUploaded fixture.mcap (upload request ID: req_fixture)\n"
+        };
+        assert!(stderr.ends_with(expected), "{stderr}");
+        let requests = server.finish();
+        assert_eq!(
+            json_body(&requests[0]),
+            serde_json::json!({
+                "filename": filename.unwrap_or("fixture.mcap"),
+                "deviceId": "dev_fixture",
+            })
+        );
+        assert!(requests[1].ends_with(&*String::from_utf8_lossy(&data)));
+    }
 }
 
 #[test]
