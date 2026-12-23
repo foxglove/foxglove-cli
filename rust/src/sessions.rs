@@ -653,15 +653,6 @@ pub(crate) async fn delete_session(runtime: &Runtime, args: &SessionLookupArgs) 
 
 fn session_patch(args: &SessionEditArgs) -> Result<PatchSessionRequest, String> {
     check_property_edits(&args.property, &args.remove_property)?;
-    if let Some(id) = args
-        .add_recording_id
-        .iter()
-        .find(|id| args.remove_recording_id.contains(id))
-    {
-        return Err(format!(
-            "cannot add and remove recording {id} in the same edit"
-        ));
-    }
     Ok(PatchSessionRequest {
         key: if args.remove_key {
             Some(Value::Null)

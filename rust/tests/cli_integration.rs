@@ -2414,7 +2414,7 @@ fn session_commands_report_the_api_reason_when_forbidden() {
 }
 
 #[test]
-fn session_edit_rejects_missing_and_conflicting_changes() {
+fn session_edit_requires_a_change_and_one_key_change() {
     let workspace = Workspace::new();
     for (flags, expected) in [
         (
@@ -2432,15 +2432,6 @@ fn session_edit_rejects_missing_and_conflicting_changes() {
         (
             vec!["--key", "new-key", "--remove-key"],
             "error: the argument '--key <KEY>' cannot be used with '--remove-key'\n",
-        ),
-        (
-            vec![
-                "--add-recording-id",
-                "rec_one",
-                "--remove-recording-id",
-                "rec_one",
-            ],
-            "cannot add and remove recording rec_one in the same edit\n",
         ),
     ] {
         let output = Process::spawn(
