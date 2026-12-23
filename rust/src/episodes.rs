@@ -352,20 +352,37 @@ fn episode_input(args: &EpisodeAddArgs) -> Result<EpisodeInput, String> {
     })
 }
 
-async fn episode_inputs(runtime: &Runtime, args: &EpisodeAddArgs) -> Result<Vec<Value>, String> {
-    if let Some(file) = &args.file {
+async fn create_episodes_request(
+    runtime: &Runtime,
+    args: &EpisodeAddArgs,
+) -> Result<CreateEpisodesRequest, String> {
+    let project_id = args.project_id.clone().or_project(&runtime.project_id);
+    let require_project = || {
+        if project_id.is_empty() {
+            return Err("--project-id is required when creating an episode".to_owned());
+        }
+        Ok(())
+    };
+    let episodes = if let Some(file) = &args.file {
+        require_project()?;
         let raw = tokio::fs::read(file)
             .await
             .map_err(|error| format!("Failed to read {}: {error}", file.display()))?;
         let batch: EpisodeInputFile = serde_json::from_slice(&raw)
             .map_err(|error| format!("Invalid episode JSON: {error}"))?;
-        return Ok(batch.episodes);
-    }
-    let mut episode = episode_input(args)?;
-    episode.properties = properties(runtime, "episode", &args.property)
-        .await
-        .map_err(|error| format!("Failed to create episode: {error}"))?;
-    Ok(vec![serde_json::json!(episode)])
+        batch.episodes
+    } else {
+        let mut episode = episode_input(args)?;
+        require_project()?;
+        episode.properties = properties(runtime, "episode", &args.property)
+            .await
+            .map_err(|error| format!("Failed to create episode: {error}"))?;
+        vec![serde_json::json!(episode)]
+    };
+    Ok(CreateEpisodesRequest {
+        project_id,
+        episodes,
+    })
 }
 
 pub(crate) async fn add_episode(runtime: &Runtime, args: &EpisodeAddArgs) -> Outcome {
@@ -374,17 +391,9 @@ pub(crate) async fn add_episode(runtime: &Runtime, args: &EpisodeAddArgs) -> Out
             "--metadata is no longer supported; set episode custom properties with --property\n",
         );
     }
-    let project_id = args.project_id.clone().or_project(&runtime.project_id);
-    if project_id.is_empty() {
-        return Outcome::failure("--project-id is required when creating an episode\n");
-    }
-    let episodes = match episode_inputs(runtime, args).await {
-        Ok(episodes) => episodes,
+    let request = match create_episodes_request(runtime, args).await {
+        Ok(request) => request,
         Err(error) => return Outcome::failure(format!("{error}\n")),
-    };
-    let request = CreateEpisodesRequest {
-        project_id,
-        episodes,
     };
     match runtime
         .client
