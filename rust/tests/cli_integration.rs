@@ -2218,7 +2218,7 @@ fn saved_session_manifest_sets_selectors_at_the_saved_revision() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
-fn session_key_edit_sends_string_or_null_without_other_changes() {
+fn session_edit_sends_only_requested_changes() {
     let workspace = Workspace::new();
     for (flags, expected_body, expected_stderr) in [
         (
@@ -2277,16 +2277,24 @@ fn session_key_edit_sends_string_or_null_without_other_changes() {
             "sessions",
             "edit",
             "old-key",
+            "--key",
+            "new-key",
             "-p",
             "laps:4",
             "--remove-property",
             "driver",
+            "--add-recording-id",
+            "rec_one",
+            "--add-recording-id",
+            "rec_two",
+            "--remove-recording-id",
+            "rec_three",
         ],
     );
     assert_success(&output);
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "Session updated: ses_one\n"
+        "Session updated: ses_one\nSession key: new-key\n"
     );
     let requests = server.finish();
     assert_eq!(
@@ -2295,7 +2303,12 @@ fn session_key_edit_sends_string_or_null_without_other_changes() {
     );
     assert_eq!(
         json_body(&requests[1]),
-        serde_json::json!({"properties": {"laps": 4, "driver": null}})
+        serde_json::json!({
+            "key": "new-key",
+            "properties": {"laps": 4, "driver": null},
+            "addRecordingIds": ["rec_one", "rec_two"],
+            "removeRecordingIds": ["rec_three"]
+        })
     );
 }
 
@@ -2406,7 +2419,7 @@ fn session_edit_requires_a_change_and_one_key_change() {
     for (flags, expected) in [
         (
             vec![],
-            "error: the following required arguments were not provided:\n  <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>>\n",
+            "error: the following required arguments were not provided:\n  <--key <KEY>|--remove-key|--property <PROPERTY>|--remove-property <REMOVE_PROPERTY>|--add-recording-id <ID>|--remove-recording-id <ID>>\n",
         ),
         (
             vec!["--key", ""],
@@ -5087,6 +5100,32 @@ fn episode_changes_report_what_the_api_applied() {
             r#"{"added":0,"removed":0,"alreadyPresent":0}"#,
             serde_json::json!({"remove": ["ep_gone"]}),
             "Removed 0 episodes (1 not in the draft)\n",
+        ),
+        (
+            vec![
+                "edit",
+                "ds_one",
+                "--add",
+                "ep_bare",
+                "--add",
+                "ep_pinned=2",
+                "--add",
+                "ep_latest=latest",
+                "--update",
+                "ep_existing=4",
+                "--update",
+                "ep_unpin=latest",
+                "--remove",
+                "ep_gone",
+            ],
+            r#"{"added":3,"updated":2,"removed":1,"alreadyPresent":0}"#,
+            serde_json::json!({
+                "add": ["ep_bare", {"id":"ep_pinned","version":2}, {"id":"ep_latest"}],
+                "update": [{"id":"ep_existing","version":4}, {"id":"ep_unpin"}],
+                "remove": ["ep_gone"]
+            }),
+            "Added 3 episodes\nUpdated 2 episodes\nRemoved 1 episode\n\
+             Run foxglove datasets commit ds_one to commit the draft as a new version.\n",
         ),
     ] {
         let server = Server::new(vec![Reply::json(

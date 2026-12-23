@@ -489,14 +489,6 @@ struct CreateSessionResponse {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PatchSessionRecordingsRequest {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    add_recording_ids: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    remove_recording_ids: Vec<String>,
-}
-
-#[derive(Serialize)]
 struct PatchSessionRequest {
     /// Omitted keeps the key; `Value::Null` removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -504,6 +496,10 @@ struct PatchSessionRequest {
     /// Changes only the listed keys; a `null` value removes that property.
     #[serde(skip_serializing_if = "Option::is_none")]
     properties: Option<BTreeMap<String, Value>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    add_recording_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remove_recording_ids: Vec<String>,
 }
 
 pub(crate) async fn add_session(runtime: &Runtime, args: &SessionAddArgs) -> Outcome {
@@ -664,6 +660,8 @@ fn session_patch(args: &SessionEditArgs) -> Result<PatchSessionRequest, String> 
             args.key.clone().map(Value::String)
         },
         properties: None,
+        add_recording_ids: args.add_recording_id.clone(),
+        remove_recording_ids: args.remove_recording_id.clone(),
     })
 }
 
@@ -713,7 +711,9 @@ pub(crate) async fn patch_session_recordings(
     let query = ProjectQuery {
         project_id: args.project_id.clone().or_project(&runtime.project_id),
     };
-    let request = PatchSessionRecordingsRequest {
+    let request = PatchSessionRequest {
+        key: None,
+        properties: None,
         add_recording_ids: if add {
             vec![args.recording.clone()]
         } else {
@@ -839,6 +839,8 @@ mod tests {
                 remove_key,
                 property: property.iter().map(|&pair| pair.to_owned()).collect(),
                 remove_property: remove.iter().map(|&key| key.to_owned()).collect(),
+                add_recording_id: Vec::new(),
+                remove_recording_id: Vec::new(),
             };
             session_patch(&args).map(|patch| serde_json::to_value(patch).unwrap())
         };

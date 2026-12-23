@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use crate::api::encode_path_segment;
 use crate::cli::{
-    DatasetAddArgs, DatasetEditArgs, DatasetEpisodeListArgs, DatasetEpisodeMutationArgs,
-    DatasetGetArgs, DatasetIdArgs, DatasetListArgs,
+    DatasetAddArgs, DatasetEditArgs, DatasetEpisodeEditArgs, DatasetEpisodeListArgs,
+    DatasetEpisodeMutationArgs, DatasetGetArgs, DatasetIdArgs, DatasetListArgs,
 };
 use crate::episodes::{episode_include, parse_time_range, Episode};
 use crate::output::Format;
@@ -486,25 +486,40 @@ impl EpisodeChange {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
-enum EpisodeReference<'a> {
-    Latest(&'a str),
-    Version { id: &'a str, version: i32 },
+pub(crate) enum EpisodeReference {
+    Id(String),
+    Object {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<i32>,
+    },
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum EpisodesPatchRequest<'a> {
-    Add(Vec<EpisodeReference<'a>>),
-    Update(Vec<EpisodeReference<'a>>),
-    Remove(Vec<EpisodeReference<'a>>),
+impl EpisodeReference {
+    fn id(&self) -> &str {
+        match self {
+            Self::Id(id) | Self::Object { id, .. } => id,
+        }
+    }
 }
 
-fn updates(response: &EpisodesPatchResponse, requested: &[String]) -> String {
+#[derive(Default, Serialize)]
+struct EpisodesPatchRequest {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    add: Vec<EpisodeReference>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    update: Vec<EpisodeReference>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remove: Vec<String>,
+}
+
+fn updates(response: &EpisodesPatchResponse, requested: &[EpisodeReference]) -> String {
     let mut summary = format!("Updated {}", plural(response.updated, "episode"));
     let unchanged = requested
         .iter()
+        .map(EpisodeReference::id)
         .collect::<HashSet<_>>()
         .len()
         .saturating_sub(response.updated);
@@ -521,47 +536,81 @@ pub(crate) async fn patch_dataset_episodes(
     operation: EpisodeChange,
     episode_version: Option<i32>,
 ) -> Outcome {
-    if args.episode_ids.len() > MAX_EPISODE_CHANGES {
-        return Outcome::failure(format!("At most {MAX_EPISODE_CHANGES} episode IDs can be changed at once (got {}). Split the IDs into more than one command.\n", args.episode_ids.len()));
-    }
-    let references = args
-        .episode_ids
-        .iter()
-        .map(|id| {
-            episode_version.map_or(EpisodeReference::Latest(id), |version| {
-                EpisodeReference::Version { id, version }
+    let references = || {
+        args.episode_ids
+            .iter()
+            .map(|id| match episode_version {
+                Some(version) => EpisodeReference::Object {
+                    id: id.clone(),
+                    version: Some(version),
+                },
+                None => EpisodeReference::Id(id.clone()),
             })
-        })
-        .collect();
-    let request = match operation {
-        EpisodeChange::Add => EpisodesPatchRequest::Add(references),
-        EpisodeChange::Update => EpisodesPatchRequest::Update(references),
-        EpisodeChange::Remove => EpisodesPatchRequest::Remove(references),
+            .collect()
     };
+    let mut request = EpisodesPatchRequest::default();
+    match operation {
+        EpisodeChange::Add => request.add = references(),
+        EpisodeChange::Update => request.update = references(),
+        EpisodeChange::Remove => request.remove.clone_from(&args.episode_ids),
+    }
+    send_episode_changes(runtime, &args.dataset_id, &request, operation.key()).await
+}
+
+pub(crate) async fn edit_dataset_episodes(
+    runtime: &Runtime,
+    args: DatasetEpisodeEditArgs,
+) -> Outcome {
+    let request = EpisodesPatchRequest {
+        add: args.add,
+        update: args.update,
+        remove: args.remove,
+    };
+    send_episode_changes(runtime, &args.dataset_id, &request, "edit").await
+}
+
+async fn send_episode_changes(
+    runtime: &Runtime,
+    dataset_id: &str,
+    request: &EpisodesPatchRequest,
+    verb: &str,
+) -> Outcome {
+    for count in [
+        request.add.len(),
+        request.update.len(),
+        request.remove.len(),
+    ] {
+        if count > MAX_EPISODE_CHANGES {
+            return Outcome::failure(format!("At most {MAX_EPISODE_CHANGES} episode IDs can be changed at once (got {count}). Split the IDs into more than one command.\n"));
+        }
+    }
     match runtime
         .client
         .patch::<_, _, EpisodesPatchResponse>(
-            &format!("{}/episodes", dataset_endpoint(&args.dataset_id)),
+            &format!("{}/episodes", dataset_endpoint(dataset_id)),
             &(),
-            &request,
+            request,
         )
         .await
     {
         Ok(response) => {
-            let mut stderr = match operation {
-                EpisodeChange::Add => additions(&response),
-                EpisodeChange::Update => updates(&response, &args.episode_ids),
-                EpisodeChange::Remove => removals(&response, &args.episode_ids),
-            };
+            let mut stderr = String::new();
+            if !request.add.is_empty() {
+                stderr.push_str(&additions(&response));
+            }
+            if !request.update.is_empty() {
+                stderr.push_str(&updates(&response, &request.update));
+            }
+            if !request.remove.is_empty() {
+                stderr.push_str(&removals(&response, &request.remove));
+            }
             if response.added > 0 || response.removed > 0 || response.updated > 0 {
-                stderr.push_str(&commit_hint(&args.dataset_id));
+                stderr.push_str(&commit_hint(dataset_id));
             }
             Outcome::notice(stderr)
         }
-        Err(error) if error.is_not_found_for("dataset") => dataset_not_found(&args.dataset_id),
-        Err(error) => {
-            Outcome::failure(format!("Failed to {} episodes: {error}\n", operation.key()))
-        }
+        Err(error) if error.is_not_found_for("dataset") => dataset_not_found(dataset_id),
+        Err(error) => Outcome::failure(format!("Failed to {verb} episodes: {error}\n")),
     }
 }
 

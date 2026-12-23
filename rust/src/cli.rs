@@ -1102,12 +1102,49 @@ pub(crate) struct DatasetDownloadArgs {
 enum DatasetEpisodesCommand {
     #[command(about = "Add episodes to a dataset as pending changes")]
     Add(DatasetEpisodePinArgs),
+    #[command(
+        about = "Add, update, and remove dataset episodes in one request",
+        long_about = "Add, update, and remove episodes in one dataset draft edit. For --add and --update, ID sends a plain episode ID, ID=VERSION selects a specific version, and ID=latest requests the latest version explicitly. A plain --add ID leaves an existing member's version selected and restores the committed version of a pending removal. --add ID=latest requires the episode to be absent from the draft."
+    )]
+    Edit(DatasetEpisodeEditArgs),
     #[command(about = "Update episode versions selected in the dataset draft")]
     Update(DatasetEpisodePinArgs),
     #[command(about = "List the episodes in a dataset")]
     List(DatasetEpisodeListArgs),
     #[command(about = "Remove episodes from a dataset as pending changes")]
     Remove(DatasetEpisodeMutationArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(group(ArgGroup::new("change").args(["add", "update", "remove"]).required(true).multiple(true)))]
+pub(crate) struct DatasetEpisodeEditArgs {
+    #[arg(value_name = "DATASET_ID", value_parser = parse_id)]
+    pub(crate) dataset_id: String,
+    #[arg(long, value_name = "ID[=VERSION]", help = "Episode to add; repeat for more", value_parser = parse_episode_reference)]
+    pub(crate) add: Vec<datasets::EpisodeReference>,
+    #[arg(long, value_name = "ID[=VERSION]", help = "Episode version to update; repeat for more", value_parser = parse_episode_reference)]
+    pub(crate) update: Vec<datasets::EpisodeReference>,
+    #[arg(long, value_name = "ID", help = "Episode ID to remove; repeat for more", value_parser = parse_id)]
+    pub(crate) remove: Vec<String>,
+}
+
+fn parse_episode_reference(value: &str) -> Result<datasets::EpisodeReference, String> {
+    let Some((id, version)) = value.split_once('=') else {
+        return parse_id(value).map(datasets::EpisodeReference::Id);
+    };
+    let id = parse_id(id)?;
+    let version = if version == "latest" {
+        None
+    } else {
+        Some(
+            version
+                .parse::<i32>()
+                .ok()
+                .filter(|version| *version > 0)
+                .ok_or_else(|| "episode version must be a positive integer or latest".to_owned())?,
+        )
+    };
+    Ok(datasets::EpisodeReference::Object { id, version })
 }
 
 #[derive(Debug, Args)]
@@ -2916,7 +2953,7 @@ enum SessionsCommand {
     Add(SessionAddArgs),
     #[command(about = "Delete a session")]
     Delete(SessionLookupArgs),
-    #[command(about = "Change a session's key or custom properties")]
+    #[command(about = "Change a session's key, custom properties, or recordings")]
     Edit(SessionEditArgs),
     #[command(about = "Get a session by ID or key")]
     Get(SessionLookupArgs),
@@ -2991,7 +3028,7 @@ pub(crate) struct SessionManifestDeleteArgs {
 }
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("change").args(["key", "remove_key", "property", "remove_property"]).required(true).multiple(true)))]
+#[command(group(ArgGroup::new("change").args(["key", "remove_key", "property", "remove_property", "add_recording_id", "remove_recording_id"]).required(true).multiple(true)))]
 pub(crate) struct SessionEditArgs {
     #[arg(long, help = PROJECT_ID_HELP, allow_hyphen_values = true, value_parser = parse_trimmed)]
     pub(crate) project_id: Option<String>,
@@ -3011,6 +3048,10 @@ pub(crate) struct SessionEditArgs {
     pub(crate) property: Vec<String>,
     #[arg(long, help = REMOVE_PROPERTY_HELP, action = clap::ArgAction::Append, value_parser = parse_non_blank)]
     pub(crate) remove_property: Vec<String>,
+    #[arg(long, value_name = "ID", help = "Recording ID to add to the session; repeat for more", allow_hyphen_values = true, value_parser = parse_id)]
+    pub(crate) add_recording_id: Vec<String>,
+    #[arg(long, value_name = "ID", help = "Recording ID to remove from the session; repeat for more", allow_hyphen_values = true, value_parser = parse_id)]
+    pub(crate) remove_recording_id: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -3800,6 +3841,9 @@ async fn dispatch_dataset_command(runtime: &runtime::Runtime, command: DatasetsC
                 args.episode_version,
             )
             .await
+        }
+        DatasetsCommand::Episodes(DatasetEpisodesCommand::Edit(args)) => {
+            datasets::edit_dataset_episodes(runtime, args).await
         }
         DatasetsCommand::Episodes(DatasetEpisodesCommand::Update(args)) => {
             datasets::patch_dataset_episodes(
