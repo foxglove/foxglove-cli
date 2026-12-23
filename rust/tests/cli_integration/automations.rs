@@ -297,10 +297,18 @@ fn runs_are_started_and_listed_with_their_filters() {
             "auto_3",
             "--status",
             "failed",
+            "--execution",
+            "blocked,error",
+            "--execution",
+            "finished",
+            "--result",
+            "failed,needs_review",
             "--created-after",
             "2026-01-02",
             "--created-before",
             "2026-01-03T12:00:00Z",
+            "--summary-search",
+            "wheel slip + 10%",
             "--sort-by",
             "createdAt",
             "--sort-order",
@@ -328,12 +336,70 @@ fn runs_are_started_and_listed_with_their_filters() {
             ("projectId", "prj_1"),
             ("automationId", "auto_1,auto_2,auto_3"),
             ("status", "failed"),
+            ("execution", "blocked,error,finished"),
+            ("result", "failed,needs_review"),
+            ("summarySearch", "wheel slip + 10%"),
             ("createdAfter", "2026-01-02T00:00:00Z"),
             ("createdBefore", "2026-01-03T12:00:00Z"),
             ("sortBy", "createdAt"),
             ("sortOrder", "asc"),
             ("ownerMemberId", "me"),
             ("limit", "50"),
+        ])
+    );
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
+fn run_summary_counts_matches_across_pages() {
+    let workspace = Workspace::new();
+    let summary = serde_json::json!({
+        "total": 123,
+        "buckets": [{"day": "2026-01-02", "execution": "blocked", "result": null, "count": 123}],
+        "coverage": "stored_runs_only",
+    });
+    let body = serde_json::json!({"runs": [], "summary": summary}).to_string();
+    let server = Server::new(vec![Reply::json("GET", "/v1/automations/runs", &body)]);
+    let output = run(
+        &workspace,
+        &server,
+        &[
+            "automations",
+            "runs",
+            "list",
+            "--project-id",
+            "prj_1",
+            "--response-mode",
+            "summary",
+            "--created-after",
+            "2026-01-02",
+            "--created-before",
+            "2026-01-03",
+            "--execution",
+            "blocked",
+            "--limit",
+            "1",
+            "--offset",
+            "1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_success(&output);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        summary
+    );
+    assert!(output.stderr.is_empty());
+    let requests = server.finish();
+    assert_eq!(
+        query_pairs(&requests[0]),
+        expected_pairs(&[
+            ("projectId", "prj_1"),
+            ("createdAfter", "2026-01-02T00:00:00Z"),
+            ("createdBefore", "2026-01-03T00:00:00Z"),
+            ("execution", "blocked"),
+            ("responseMode", "summary"),
         ])
     );
 }
