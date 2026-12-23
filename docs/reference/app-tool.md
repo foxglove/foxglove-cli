@@ -11,7 +11,7 @@ Usage: foxglove app tool [OPTIONS] [NAME]
 
 Arguments:
   [NAME]
-          Tool name, with or without the client__ prefix
+          Tool name
 
 Options:
       --client-id <CLIENT_ID>

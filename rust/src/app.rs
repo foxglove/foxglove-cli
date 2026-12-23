@@ -4,6 +4,7 @@ mod client;
 mod descriptor;
 mod input;
 mod launch;
+mod names;
 mod open;
 mod save;
 mod status;

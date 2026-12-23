@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use super::client::Tool;
-use super::tool::short_name;
+use super::names::short_name;
 use super::AppError;
 
 /// The tool input that names the app tab. Users set it with `--tab`.

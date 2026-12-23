@@ -320,10 +320,7 @@ pub(crate) struct AppStatusArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct AppToolArgs {
-    #[arg(
-        value_name = "NAME",
-        help = "Tool name, with or without the client__ prefix"
-    )]
+    #[arg(value_name = "NAME", help = "Tool name")]
     pub(crate) name: Option<String>,
     #[arg(
         long,

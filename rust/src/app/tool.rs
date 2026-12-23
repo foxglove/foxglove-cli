@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Tool, ToolReply, REQUEST_TIMEOUT};
 use super::input::{self, TAB_FIELD};
+use super::names::{short_name, shorten, shorten_all};
 use super::{connect, hint_lines, json_outcome, or_interrupted, save, AppError, Failure};
 use crate::api::ctrl_c_cancellation_token;
 use crate::cli::AppToolArgs;
@@ -19,8 +20,6 @@ use crate::output::{escape_terminal_text, Format};
 use crate::records::{format_output, Record};
 use crate::Outcome;
 
-/// Tool names start with this. Users can leave it out.
-const NAME_PREFIX: &str = "client__";
 const CLI_META_KEY: &str = "foxglove.dev/cli";
 /// How long the app holds one request for the status of a job that is not finished.
 const JOB_WAIT_MS: u64 = 30_000;
@@ -117,7 +116,7 @@ fn list(tools: &[Tool], format: Format) -> Outcome {
     let summaries = tools
         .iter()
         .map(|tool| ToolSummary {
-            name: &tool.name,
+            name: short_name(&tool.name),
             description: &tool.description,
         })
         .collect::<Vec<_>>();
@@ -414,10 +413,6 @@ fn extension_warning(file: &Path, mime_type: Option<&str>) -> Option<String> {
     })
 }
 
-pub(super) fn short_name(name: &str) -> &str {
-    name.strip_prefix(NAME_PREFIX).unwrap_or(name)
-}
-
 fn find_tool<'a>(tools: &'a [Tool], name: &str) -> Result<&'a Tool, AppError> {
     let wanted = short_name(name);
     if let Some(tool) = tools.iter().find(|tool| short_name(&tool.name) == wanted) {
@@ -452,13 +447,14 @@ fn describe(tool: &Tool, as_json: bool) -> Result<Outcome, AppError> {
             properties.remove(TAB_FIELD);
         }
         let mut description = json!({
-            "name": tool.name,
+            "name": short_name(&tool.name),
             "description": tool.description,
             "inputSchema": schema,
             "annotations": tool.annotations,
         });
         if !output.is_null() {
             description["output"] = output.clone();
+            shorten_all(&mut description["output"]);
         }
         return json_outcome(&description, &[]);
     }
@@ -494,10 +490,11 @@ fn describe(tool: &Tool, as_json: bool) -> Result<Outcome, AppError> {
     if properties.is_some_and(|properties| properties.contains_key(TAB_FIELD)) {
         help.push_str("  --tab <TAB_ID>  App tab to use, from `foxglove app status`. Necessary when several tabs are open.\n");
     }
-    let output = output["description"]
-        .as_str()
-        .unwrap_or("Save the result as JSON to a new file.");
-    let _ = writeln!(help, "  --output <FILE>  {}", escape_terminal_text(output));
+    let output = output["description"].as_str().map_or_else(
+        || "Save the result as JSON to a new file.".to_owned(),
+        shorten,
+    );
+    let _ = writeln!(help, "  --output <FILE>  {}", escape_terminal_text(&output));
     let _ = writeln!(
         help,
         "\nFor the full input schema, run `foxglove app tool {} --help --json`.",

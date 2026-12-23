@@ -30,7 +30,7 @@ impl Answer {
 
     pub fn error(code: &str) -> Self {
         Self::Envelope(json!({
-            "ok": false, "error": code, "message": "It failed.", "hints": ["Try again."]
+            "ok": false, "error": code, "message": "It failed.", "hints": ["Call client__echo again."]
         }))
     }
 }

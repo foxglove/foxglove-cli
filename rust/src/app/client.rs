@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::time::Instant;
 
-use super::{AppError, Failure};
+use super::{names, AppError, Failure};
 
 /// The app closes the connection after a longer request line.
 const MAX_REQUEST_BYTES: usize = 10 * 1024 * 1024;
@@ -137,9 +137,14 @@ impl Client {
             tools: Vec<Tool>,
         }
         let result = self.request("tools/list", &json!({})).await?;
-        serde_json::from_value::<ToolList>(result)
-            .map(|list| list.tools)
-            .map_err(|error| malformed("tools/list", &error))
+        let mut tools = serde_json::from_value::<ToolList>(result)
+            .map_err(|error| malformed("tools/list", &error))?
+            .tools;
+        for tool in &mut tools {
+            tool.description = names::shorten(&tool.description);
+            names::shorten_all(&mut tool.input_schema);
+        }
+        Ok(tools)
     }
 
     pub(super) async fn call_tool(
@@ -149,7 +154,9 @@ impl Client {
     ) -> Result<ToolReply, AppError> {
         let params = json!({ "name": name, "arguments": arguments });
         let result = self.request("tools/call", &params).await?;
-        parse_call_result(result)
+        let mut reply = parse_call_result(result)?;
+        names::shorten_result(name, &mut reply.data);
+        Ok(reply)
     }
 
     async fn request(&mut self, method: &str, params: &Value) -> Result<Value, AppError> {
@@ -251,16 +258,20 @@ fn parse_call_result(result: Value) -> Result<ToolReply, AppError> {
         }
         return Err(AppError::tool(
             envelope.error,
-            &envelope.message,
-            envelope.hints,
+            &names::shorten(&envelope.message),
+            shorten_hints(&envelope.hints),
         ));
     }
     Ok(ToolReply {
         data: envelope.data,
-        hints: envelope.hints,
+        hints: shorten_hints(&envelope.hints),
         tab_id: envelope.target.map(|target| target.tab_id),
         image,
     })
+}
+
+fn shorten_hints(hints: &[String]) -> Vec<String> {
+    hints.iter().map(|hint| names::shorten(hint)).collect()
 }
 
 /// The app reports denied access as a JSON-RPC error that holds the same fields as a failed tool.
@@ -270,8 +281,15 @@ fn rpc_error(error: RpcError) -> AppError {
         .and_then(|data| serde_json::from_value::<Envelope>(data).ok())
         .filter(|envelope| !envelope.error.is_empty());
     match envelope {
-        Some(envelope) => AppError::tool(envelope.error, &envelope.message, envelope.hints),
-        None => AppError::other(format!("Foxglove returned an error: {}", error.message)),
+        Some(envelope) => AppError::tool(
+            envelope.error,
+            &names::shorten(&envelope.message),
+            shorten_hints(&envelope.hints),
+        ),
+        None => AppError::other(format!(
+            "Foxglove returned an error: {}",
+            names::shorten(&error.message)
+        )),
     }
 }
 

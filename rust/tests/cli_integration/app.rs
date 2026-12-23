@@ -269,14 +269,14 @@ fn tool_inputs_come_from_json_files_stdin_and_fields() {
 
 #[test]
 #[ignore = "requires local sockets"]
-fn tools_are_listed_and_described_as_the_app_sends_them() {
+fn tools_are_listed_and_described_without_the_prefix_of_the_app() {
     let workspace = Workspace::new();
     let _fake = FakeApp::start(&workspace, tools(), |_, _| Answer::Close);
     let list = app(&workspace, &["tool", "--format", "csv"]);
     assert_success(&list);
     let list = String::from_utf8(list.stdout).unwrap();
     assert!(
-        list.starts_with("Name,Description\nclient__echo,\"Run client__echo, e.g. now.\"\n"),
+        list.starts_with("Name,Description\necho,\"Run echo, e.g. now.\"\n"),
         "{list}"
     );
 
@@ -301,6 +301,10 @@ fn tools_are_listed_and_described_as_the_app_sends_them() {
     ));
     assert_eq!(schema["inputSchema"]["properties"], json!({}));
     assert_eq!(schema["output"]["kind"], "image");
+    let recording = app(&workspace, &["tool", "record_video", "--help", "--json"]);
+    let recording = stdout_json(&recording);
+    assert_eq!(recording["name"], "record_video");
+    assert_eq!(recording["output"]["tool"], "get_video_recording");
     let broken = stdout_json(&app(&workspace, &["tool", "broken", "--help", "--json"]));
     assert_eq!(broken["inputSchema"], "text");
 }
@@ -327,7 +331,10 @@ fn each_error_code_has_its_exit_code() {
         assert_failure(
             &output,
             code,
-            &[&format!("{error}: It failed.\n"), "Hint: Try again.\n"],
+            &[
+                &format!("{error}: It failed.\n"),
+                "Hint: Call echo again.\n",
+            ],
         );
     }
 }
