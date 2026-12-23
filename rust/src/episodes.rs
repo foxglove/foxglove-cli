@@ -295,11 +295,11 @@ pub(crate) async fn get_episode(
 #[serde(rename_all = "camelCase")]
 struct CreateEpisodesRequest {
     project_id: String,
-    episodes: Vec<EpisodeInput>,
+    episodes: Vec<Value>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct EpisodeInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     event_id: Option<String>,
@@ -316,10 +316,8 @@ struct EpisodeInput {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EpisodeInputFile {
-    episodes: Vec<EpisodeInput>,
+    episodes: Vec<Value>,
 }
-
-const MAX_EPISODES_PER_REQUEST: usize = 2_000;
 
 #[derive(Deserialize)]
 struct CreateEpisodesResponse {
@@ -354,50 +352,20 @@ fn episode_input(args: &EpisodeAddArgs) -> Result<EpisodeInput, String> {
     })
 }
 
-fn parse_episode_file(raw: &[u8]) -> Result<Vec<EpisodeInput>, String> {
-    let file: EpisodeInputFile =
-        serde_json::from_slice(raw).map_err(|error| format!("Invalid episode JSON: {error}"))?;
-    if !(1..=MAX_EPISODES_PER_REQUEST).contains(&file.episodes.len()) {
-        return Err(format!(
-            "The file contains {} episodes; it must contain 1-{MAX_EPISODES_PER_REQUEST}",
-            file.episodes.len()
-        ));
-    }
-    for (index, episode) in file.episodes.iter().enumerate() {
-        let number = index + 1;
-        match (&episode.event_id, &episode.recordings) {
-            (Some(id), None) if !id.trim().is_empty() => {
-                if episode.start_time.is_some() || episode.end_time.is_some() {
-                    return Err(format!(
-                        "Episode {number} uses eventId and cannot set time bounds"
-                    ));
-                }
-            }
-            (None, Some(ids)) if !ids.is_empty() && ids.iter().all(|id| !id.trim().is_empty()) => {
-                if episode.start_time.is_some() != episode.end_time.is_some() {
-                    return Err(format!(
-                        "Episode {number} must provide both startTime and endTime, or neither"
-                    ));
-                }
-            }
-            _ => {
-                return Err(format!(
-                    "Episode {number} must provide either a nonempty eventId or a list of recording IDs"
-                ));
-            }
-        }
-    }
-    Ok(file.episodes)
-}
-
-async fn episode_inputs(args: &EpisodeAddArgs) -> Result<Vec<EpisodeInput>, String> {
+async fn episode_inputs(runtime: &Runtime, args: &EpisodeAddArgs) -> Result<Vec<Value>, String> {
     if let Some(file) = &args.file {
         let raw = tokio::fs::read(file)
             .await
             .map_err(|error| format!("Failed to read {}: {error}", file.display()))?;
-        return parse_episode_file(&raw);
+        let batch: EpisodeInputFile = serde_json::from_slice(&raw)
+            .map_err(|error| format!("Invalid episode JSON: {error}"))?;
+        return Ok(batch.episodes);
     }
-    episode_input(args).map(|episode| vec![episode])
+    let mut episode = episode_input(args)?;
+    episode.properties = properties(runtime, "episode", &args.property)
+        .await
+        .map_err(|error| format!("Failed to create episode: {error}"))?;
+    Ok(vec![serde_json::json!(episode)])
 }
 
 pub(crate) async fn add_episode(runtime: &Runtime, args: &EpisodeAddArgs) -> Outcome {
@@ -406,20 +374,14 @@ pub(crate) async fn add_episode(runtime: &Runtime, args: &EpisodeAddArgs) -> Out
             "--metadata is no longer supported; set episode custom properties with --property\n",
         );
     }
-    let mut episodes = match episode_inputs(args).await {
-        Ok(episodes) => episodes,
-        Err(error) => return Outcome::failure(format!("{error}\n")),
-    };
     let project_id = args.project_id.clone().or_project(&runtime.project_id);
     if project_id.is_empty() {
         return Outcome::failure("--project-id is required when creating an episode\n");
     }
-    if let Some(episode) = episodes.first_mut().filter(|_| args.file.is_none()) {
-        episode.properties = match properties(runtime, "episode", &args.property).await {
-            Ok(properties) => properties,
-            Err(error) => return Outcome::failure(format!("Failed to create episode: {error}\n")),
-        };
-    }
+    let episodes = match episode_inputs(runtime, args).await {
+        Ok(episodes) => episodes,
+        Err(error) => return Outcome::failure(format!("{error}\n")),
+    };
     let request = CreateEpisodesRequest {
         project_id,
         episodes,
@@ -553,7 +515,7 @@ pub(crate) async fn list_versions(
 
 #[cfg(test)]
 mod tests {
-    use super::{episode_include, episode_input, parse_episode_file, parse_time_range, Episode};
+    use super::{episode_include, episode_input, parse_time_range, Episode};
     use crate::cli::EpisodeAddArgs;
     use crate::records::Record;
 
@@ -579,35 +541,6 @@ mod tests {
             input.end_time.as_deref(),
             Some("2024-01-02T03:04:05.000000001Z")
         );
-    }
-
-    #[test]
-    fn episode_files_enforce_the_batch_count_and_source() {
-        let input = serde_json::json!({"eventId": "evt_one"});
-        let valid = serde_json::json!({"episodes": vec![input.clone(); 2000]}).to_string();
-        assert_eq!(parse_episode_file(valid.as_bytes()).unwrap().len(), 2000);
-        let too_many = serde_json::json!({"episodes": vec![input; 2001]}).to_string();
-        for (raw, expected) in [
-            (too_many.as_str(), "it must contain 1-2000"),
-            (r#"{"episodes":[]}"#, "it must contain 1-2000"),
-            (
-                r#"{"episodes":[{"eventId":"evt_one","recordings":[]}]}"#,
-                "must provide either",
-            ),
-            (
-                r#"{"episodes":[{"recordings":["rec_one"],"startTime":"2026-04-19T13:22:44Z"}]}"#,
-                "must provide both",
-            ),
-            (
-                r#"{"episodes":[{"eventId":"evt_one","endTime":"2026-04-19T13:22:44Z"}]}"#,
-                "cannot set time bounds",
-            ),
-        ] {
-            assert!(parse_episode_file(raw.as_bytes())
-                .err()
-                .unwrap()
-                .contains(expected));
-        }
     }
 
     #[test]

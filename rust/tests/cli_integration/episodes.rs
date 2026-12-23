@@ -272,6 +272,44 @@ fn episode_file_creates_mixed_inputs_in_one_request() {
 
 #[test]
 #[ignore = "requires loopback sockets"]
+fn episode_file_reports_api_validation_errors() {
+    let workspace = Workspace::new();
+    let file = workspace.0.join("episodes.json");
+    std::fs::write(
+        &file,
+        r#"{"episodes":[{"eventId":"evt_one","recordings":["rec_one"]}]}"#,
+    )
+    .unwrap();
+    let server = Server::new(vec![Reply {
+        status: 400,
+        ..Reply::json(
+            "POST",
+            "/v1/episodes",
+            r#"{"error":"Provide exactly one of recordings or eventId"}"#,
+        )
+    }]);
+    let output = run(
+        &workspace,
+        &server,
+        &[
+            "episodes",
+            "add",
+            "--project-id",
+            "prj_default",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+    );
+    assert!(!output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Failed to create episode: Provide exactly one of recordings or eventId\n"
+    );
+    server.finish();
+}
+
+#[test]
+#[ignore = "requires loopback sockets"]
 fn episode_creation_reports_credit_and_other_api_errors() {
     for (status, body, expected) in [
         (402, r#"{"error":"Payment is required to create more episodes, either by upgrading to a paid plan or purchasing additional credits","code":"CreditsExhausted"}"#, "Episode creation blocked: Payment is required to create more episodes, either by upgrading to a paid plan or purchasing additional credits\n"),
