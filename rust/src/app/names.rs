@@ -48,7 +48,8 @@ pub(super) fn shorten_result(tool: &str, data: &mut Value) {
         return;
     }
     for (key, value) in data.as_object_mut().into_iter().flatten() {
-        if matches!(key.as_str(), "error" | "note" | "warnings") || key.ends_with("Hint") {
+        if matches!(key.as_str(), "error" | "hints" | "note" | "warnings") || key.ends_with("Hint")
+        {
             shorten_all(value);
         }
     }

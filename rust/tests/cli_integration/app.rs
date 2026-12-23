@@ -311,6 +311,19 @@ fn tools_are_listed_and_described_without_the_prefix_of_the_app() {
 
 #[test]
 #[ignore = "requires local sockets"]
+fn a_result_names_tools_without_the_prefix_and_keeps_user_data() {
+    let workspace = Workspace::new();
+    let _fake = FakeApp::start(&workspace, tools(), |_, _| {
+        Answer::ok(json!({ "hints": ["Call client__echo."], "text": "client__echo" }))
+    });
+    assert_eq!(
+        stdout_json(&app(&workspace, &["tool", "echo"])),
+        json!({ "hints": ["Call echo."], "text": "client__echo" })
+    );
+}
+
+#[test]
+#[ignore = "requires local sockets"]
 fn each_error_code_has_its_exit_code() {
     let workspace = Workspace::new();
     let _fake = FakeApp::start(&workspace, tools(), |_, arguments| {
