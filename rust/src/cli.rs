@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use clap::builder::Resettable;
 use clap::error::ErrorKind;
-use clap::{ArgGroup, Args, Command, CommandFactory, Parser, Subcommand, ValueEnum, ValueHint};
+use clap::{
+    ArgGroup, Args, Command, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum,
+    ValueHint,
+};
 use clap_complete::{generate, Shell};
 use serde_yaml_ng::Value;
 
@@ -14,13 +17,14 @@ use crate::config::Config;
 use crate::output::Format;
 use crate::records::MAX_LIST_LIMIT;
 use crate::{
-    attachments, auth, automations, coverage, custom_properties, datasets, device_tokens, devices,
-    episodes, event_types, events, export, extensions, lake_files, layouts, org_members,
+    app, attachments, auth, automations, coverage, custom_properties, datasets, device_tokens,
+    devices, episodes, event_types, events, export, extensions, lake_files, layouts, org_members,
     pending_imports, projects, recordings, runtime, sessions, site_notification_tokens,
     site_tokens, sites, topics, upload,
 };
 
 const ROOT_COMMAND: &str = "foxglove";
+const APP_COMMAND: &str = "app";
 const PROJECT_ID_HELP: &str = "Project ID (defaults to FOXGLOVE_DEFAULT_PROJECT_ID, then saved default_project_id; --project-id= bypasses defaults)";
 const REQUIRED_PROJECT_ID_HELP: &str = "Project ID (required; defaults to FOXGLOVE_DEFAULT_PROJECT_ID, then saved default_project_id; cannot be empty)";
 const CUSTOM_PROPERTY_HELP: &str = "Custom property colon-separated key/value pair; repeat a multi-enum key to set its full list of values";
@@ -99,6 +103,15 @@ fn parse_trimmed(value: &str) -> Result<String, String> {
     Ok(value.trim().to_owned())
 }
 
+/// Split a `name=value` tool input.
+fn parse_field(value: &str) -> Result<(String, String), String> {
+    value
+        .split_once('=')
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .ok_or_else(|| "must be NAME=VALUE".to_owned())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DatasetVersionSelector {
     Number(i64),
@@ -149,9 +162,25 @@ struct Cli {
     command: Option<CliCommand>,
 }
 
-/// Build command metadata without loading configuration or executing commands.
+/// Build command metadata without loading configuration or executing commands. It always has the
+/// `app` command, so that the generated reference does not depend on the installed programs.
 pub(crate) fn command_definition() -> Command {
-    Cli::command()
+    root_command(true)
+}
+
+/// The command hierarchy. `app` is not part of [`CliCommand`], because help and completion show it
+/// only when a desktop app is available, and shell completion also offers hidden commands.
+fn root_command(with_app: bool) -> Command {
+    let command = Cli::command();
+    if !with_app {
+        return command;
+    }
+    let app = Command::new(APP_COMMAND)
+        .about("Control the Foxglove desktop app")
+        .display_order(0)
+        .subcommand_required(true)
+        .arg_required_else_help(true);
+    command.subcommand(AppCommand::augment_subcommands(app))
 }
 
 #[derive(Debug, Subcommand)]
@@ -245,6 +274,84 @@ enum CliCommand {
     Upload(UploadArgs),
     #[command(about = "Print Foxglove CLI version")]
     Version,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AppCommand {
+    #[command(
+        about = "Start the desktop app, or open a file in it",
+        long_about = "Start the desktop app, or open a file in it, and wait until the app is ready. Prints the ready app tabs and, when there is one answer, the ID of the tab to use."
+    )]
+    Open(AppOpenArgs),
+    #[command(about = "Show the app's version, account, view, and tabs")]
+    Status(AppStatusArgs),
+    #[command(
+        about = "List, describe, or call the app's tools",
+        long_about = "List, describe, or call the app's tools. Without NAME, lists the tools that the running app offers. With NAME and --help, describes that tool. Prints the result as JSON.",
+        disable_help_flag = true
+    )]
+    Tool(AppToolArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct AppOpenArgs {
+    #[arg(value_name = "FILE", value_hint = ValueHint::FilePath, help = "Recording or extension file to open")]
+    pub(crate) file: Option<PathBuf>,
+    #[arg(long, value_name = "SECONDS", help = "How long to wait until the app is ready (1-3600)", default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    pub(crate) timeout: u64,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub(crate) enum AppStatusFormat {
+    Table,
+    Json,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct AppStatusArgs {
+    #[arg(
+        long,
+        help = "Render output in table or JSON format",
+        value_enum,
+        default_value = "table"
+    )]
+    pub(crate) format: AppStatusFormat,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct AppToolArgs {
+    #[arg(value_name = "NAME", help = "Tool name")]
+    pub(crate) name: Option<String>,
+    #[arg(
+        long,
+        help = "Render the tool list in table, JSON, or CSV format",
+        value_enum,
+        default_value = "table",
+        conflicts_with = "name"
+    )]
+    pub(crate) format: Format,
+    #[arg(
+        long,
+        value_name = "JSON",
+        help = "Tool inputs as a JSON object, @file to read a file, or - to read standard input",
+        allow_hyphen_values = true,
+        requires = "name"
+    )]
+    pub(crate) input: Option<String>,
+    #[arg(long, value_name = "NAME=VALUE", help = "One tool input; repeat for more. Takes precedence over --input. Use NAME=@file to read the value from a file, and @@ for a value that starts with @", allow_hyphen_values = true, requires = "name", value_parser = parse_field)]
+    pub(crate) field: Vec<(String, String)>,
+    #[arg(long, value_name = "TAB_ID", help = "App tab to use, from `foxglove app status`; required when several tabs are open", allow_hyphen_values = true, requires = "name", value_parser = parse_id)]
+    pub(crate) tab: Option<String>,
+    #[arg(long, short = 'o', value_name = "FILE", help = "Save the result to a new file, such as the image of capture_view or the video of record_video", value_hint = ValueHint::FilePath, allow_hyphen_values = true, requires = "name")]
+    pub(crate) output: Option<PathBuf>,
+    #[arg(
+        long,
+        short = 'h',
+        help = "Print help, or the description and inputs of NAME"
+    )]
+    pub(crate) help: bool,
+    #[arg(long, help = "With NAME and --help, print the full input schema as JSON", requires_all = ["name", "help"])]
+    pub(crate) json: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -3464,14 +3571,60 @@ pub async fn run_async(
         }
         argv.push(argument.clone());
     }
-    let cli = match Cli::try_parse_from(argv) {
-        Ok(cli) => cli,
-        Err(error) if error.kind() == ErrorKind::DisplayHelp => {
-            return Outcome::success(error.to_string())
+    let app_available = app::is_available();
+    match parse(root_command(app_available), &argv) {
+        Ok(Invocation::Cli(cli)) => dispatch(*cli, stdin, prompt_writer).await,
+        Ok(Invocation::App(AppCommand::Tool(tool))) if tool.help && tool.name.is_none() => {
+            app_tool_help()
         }
-        Err(error) => return Outcome::failure(error.to_string()),
+        Ok(Invocation::App(command)) => app::run(command, stdin).await,
+        Err(error) if error.kind() == ErrorKind::DisplayHelp => Outcome::success(error.to_string()),
+        Err(_) if !app_available && names_app(argv) => app::unavailable_outcome(),
+        Err(error) => Outcome::failure(error.to_string()),
+    }
+}
+
+enum Invocation {
+    Cli(Box<Cli>),
+    App(AppCommand),
+}
+
+fn parse(mut command: Command, argv: &[OsString]) -> Result<Invocation, clap::Error> {
+    let mut matches = command.try_get_matches_from_mut(argv)?;
+    if let Some((APP_COMMAND, app)) = matches.subcommand() {
+        AppCommand::from_arg_matches(app).map(Invocation::App)
+    } else {
+        Cli::from_arg_matches_mut(&mut matches).map(|cli| Invocation::Cli(Box::new(cli)))
+    }
+    .map_err(|error| error.format(&mut command))
+}
+
+/// Whether arguments that failed to parse without the `app` command are for that command.
+fn names_app(argv: Vec<OsString>) -> bool {
+    let accept_any = |name| {
+        Command::new(name).disable_help_flag(true).arg(
+            clap::Arg::new("arguments")
+                .num_args(0..)
+                .trailing_var_arg(true)
+                .allow_hyphen_values(true),
+        )
     };
-    dispatch(cli, stdin, prompt_writer).await
+    let app = accept_any(APP_COMMAND).subcommands(["open", "status", "tool"].map(accept_any));
+    match Cli::command().subcommand(app).try_get_matches_from(argv) {
+        Ok(_) => true,
+        Err(error) => error.kind() == ErrorKind::DisplayHelp,
+    }
+}
+
+fn app_tool_help() -> Outcome {
+    let mut command = root_command(true);
+    command.build();
+    let help = command
+        .find_subcommand_mut(APP_COMMAND)
+        .and_then(|app| app.find_subcommand_mut("tool"))
+        .map(|tool| tool.render_long_help().to_string())
+        .unwrap_or_default();
+    Outcome::success(help)
 }
 
 async fn dispatch(cli: Cli, stdin: &mut dyn BufRead, writer: &mut dyn Write) -> Outcome {
@@ -4116,7 +4269,7 @@ async fn dispatch_session_command(runtime: &runtime::Runtime, command: SessionsC
 }
 
 fn root_help_outcome() -> Outcome {
-    let mut command = Cli::command();
+    let mut command = root_command(app::is_available());
     let mut stdout = Vec::new();
     match command.write_long_help(&mut stdout) {
         Ok(()) => {
@@ -4284,7 +4437,7 @@ fn completion_script(shell: &str, no_descriptions: bool) -> Outcome {
         "zsh" => Shell::Zsh,
         _ => return Outcome::failure(format!("unsupported completion shell: {shell}\n")),
     };
-    let mut command = Cli::command();
+    let mut command = root_command(app::is_available());
     if no_descriptions {
         command = without_descriptions(command);
     }

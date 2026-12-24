@@ -19,6 +19,7 @@
 - [Site notification tokens](#site-notification-tokens)
 - [Layouts](#layouts)
 - [Automations](#automations)
+- [Desktop app](#desktop-app)
 - [Shell autocompletion](#shell-autocompletion)
 
 Create a [free Foxglove account](https://app.foxglove.dev/signup) to start importing and interacting with data.
@@ -990,6 +991,35 @@ Delete a run and its chat. A run that is still in progress stops:
 $ foxglove automations runs delete run_123
     Automation run deleted: run_123
 ```
+
+## Desktop app
+
+`foxglove app` controls the Foxglove desktop app on the same computer. The command appears in the
+help and in shell completion when a desktop app that supports it is installed and was opened once.
+Turn on "Allow the CLI to control the app" in the settings of the desktop app. These commands use
+the account that is signed in to the app, not the CLI's credentials.
+
+```
+$ foxglove app open drive.mcap
+$ foxglove app status
+```
+
+When the app is closed, wait until one `app open` command ends before you run the next one.
+
+List the app's tools, describe one, and call it. The result is JSON:
+
+```
+$ foxglove app tool
+$ foxglove app tool update_global_variables --help
+$ foxglove app tool get_current_layout --field configScope=all --output layout.json
+$ foxglove app tool capture_view --field target=app --output view.png
+$ foxglove app tool record_video --output drive.mp4
+```
+
+`--output` never overwrites a file. When several app tabs are open, choose one with `--tab`.
+
+The exit code is 3 when the CLI cannot reach the app, 4 when no tab is ready or the account does
+not have access, 5 when `--tab` is necessary or wrong, and 6 after a timeout.
 
 ## Shell autocompletion
 

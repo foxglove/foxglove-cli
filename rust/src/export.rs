@@ -423,7 +423,7 @@ fn create_export_staging(destination: &Path) -> std::io::Result<PathBuf> {
 
 /// Staged exports may contain private recording data, so their mode must not
 /// depend on the caller's umask.
-fn create_export_file(path: &Path) -> io::Result<File> {
+pub(crate) fn create_export_file(path: &Path) -> io::Result<File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
