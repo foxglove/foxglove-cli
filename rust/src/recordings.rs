@@ -122,6 +122,7 @@ struct RecordingListQuery {
     end: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     import_status: String,
+    include_metadata: bool,
     limit: i64,
     #[serde(skip_serializing_if = "String::is_empty")]
     metadata_query: String,
@@ -177,6 +178,7 @@ pub(crate) async fn list_recordings(
         edge_site_id: args.edge_site_id.clone().unwrap_or_default(),
         end,
         import_status: args.import_status.clone().unwrap_or_default(),
+        include_metadata: args.include_metadata,
         limit,
         metadata_query: args.metadata_query.clone().unwrap_or_default(),
         offset,

@@ -48,6 +48,11 @@ Options:
       --metadata-query <METADATA_QUERY>
           Only recordings whose metadata matches this query, e.g. key:value
 
+      --include-metadata[=<INCLUDE_METADATA>]
+          Include MCAP metadata in the results
+
+          [default: false]
+
       --offset <OFFSET>
           Number of recordings to skip
 
