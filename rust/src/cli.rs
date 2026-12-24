@@ -2906,6 +2906,16 @@ pub(crate) struct RecordingListArgs {
     )]
     pub(crate) metadata_query: Option<String>,
     #[arg(
+        long, help = "Include MCAP metadata in the results",
+        action = clap::ArgAction::Set,
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        default_value = "false",
+        value_parser = parse_bool
+    )]
+    pub(crate) include_metadata: bool,
+    #[arg(
         long,
         help = "Number of recordings to skip",
         allow_hyphen_values = true

@@ -3092,7 +3092,12 @@ fn recordings_without_a_device_or_session_send_empty_filters() {
         Reply::json("GET", "/v1/recordings", "[]"),
     ]);
     for args in [
-        &["--without-device", "--session-key", " key\r"][..],
+        &[
+            "--include-metadata",
+            "--without-device",
+            "--session-key",
+            " key\r",
+        ][..],
         &[
             "--without-session",
             "--topic",
@@ -3115,6 +3120,7 @@ fn recordings_without_a_device_or_session_send_empty_filters() {
     assert_eq!(
         query_pairs(&requests[0]),
         expected_pairs(&[
+            ("includeMetadata", "true"),
             ("deviceId", ""),
             ("limit", "50"),
             ("projectId", "prj_default"),
@@ -3124,6 +3130,7 @@ fn recordings_without_a_device_or_session_send_empty_filters() {
     assert_eq!(
         query_pairs(&requests[1]),
         expected_pairs(&[
+            ("includeMetadata", "false"),
             ("limit", "50"),
             ("metadataQuery", "robot:alpha"),
             ("projectId", "prj_default"),
