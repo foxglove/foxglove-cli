@@ -2911,7 +2911,7 @@ pub(crate) struct RecordingListArgs {
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "true",
-        default_value = "false",
+        default_value = "true",
         value_parser = parse_bool
     )]
     pub(crate) include_metadata: bool,

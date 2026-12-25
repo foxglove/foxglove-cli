@@ -3092,13 +3092,9 @@ fn recordings_without_a_device_or_session_send_empty_filters() {
         Reply::json("GET", "/v1/recordings", "[]"),
     ]);
     for args in [
+        &["--without-device", "--session-key", " key\r"][..],
         &[
-            "--include-metadata",
-            "--without-device",
-            "--session-key",
-            " key\r",
-        ][..],
-        &[
+            "--include-metadata=false",
             "--without-session",
             "--topic",
             "/camera/image",

@@ -51,7 +51,7 @@ Options:
       --include-metadata[=<INCLUDE_METADATA>]
           Include MCAP metadata in the results
 
-          [default: false]
+          [default: true]
 
       --offset <OFFSET>
           Number of recordings to skip
